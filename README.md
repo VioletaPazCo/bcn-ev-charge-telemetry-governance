@@ -1,6 +1,6 @@
-# Endolla Barcelona — B2G Data Governance & Assurance Dashboard
+# Endolla Barcelona — B2G Data Governance & Monitoring Dashboard
 
-Live Demo: https://b2g-governance-endolla-bcn.streamlit.app
+Live Demo: [https://b2g-governance-endolla-bcn.streamlit.app](https://b2g-governance-endolla-bcn.streamlit.app)
 
 ## Overview
 
@@ -101,13 +101,13 @@ The current pipeline processes batch snapshots from Open Data BCN rather than a 
 ### Terminal Commands
 
 ```bash
-git clone [https://github.com/VioletaPazCo/b2g-governance-endolla-bcn.git](https://github.com/VioletaPazCo/b2g-governance-endolla-bcn.git)
-cd b2g-governance-endolla-bcn
+git clone https://github.com/VioletaPazCo/bcn-ev-charge-telemetry-governance.git
+cd bcn-ev-charge-telemetry-governance
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
 ## Author
 
-Violeta Correa — Data Analyst & Data Assurance Engineer  
-https://www.linkedin.com/in/violeta-correa-data | https://github.com/VioletaPazCo
+Violeta Correa — Data Analyst & Analytics Engineer  
+[https://www.linkedin.com/in/violeta-correa-data](https://www.linkedin.com/in/violeta-correa-data) | [https://github.com/VioletaPazCo](https://github.com/VioletaPazCo)
