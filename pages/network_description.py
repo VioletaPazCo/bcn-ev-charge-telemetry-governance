@@ -1,5 +1,6 @@
 import os
 import calendar
+from pathlib import Path
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -8,6 +9,24 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from translations import t
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_ROOT = REPO_ROOT / "data" if (REPO_ROOT / "data").exists() else Path.cwd() / "data"
+SILVER_DIR = DATA_ROOT / "silver"
+GOLD_DIR = DATA_ROOT / "gold"
+ASSETS_DIR = REPO_ROOT / "assets" if (REPO_ROOT / "assets").exists() else REPO_ROOT
+
+def resolve_asset_path(filename: str) -> Path:
+    candidates = [
+        ASSETS_DIR / filename,
+        REPO_ROOT / filename,
+        Path.cwd() / "assets" / filename,
+        Path.cwd() / filename,
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return ASSETS_DIR / filename
 
 # Custom CSS styles
 st.markdown(
@@ -65,26 +84,26 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# File loading
+# File loading (Medallion architecture)
 @st.cache_data
 def load_production_artifacts():
     try:
-        df_history = pd.read_parquet('silver_dim_ports_history.parquet')
+        df_history = pd.read_parquet(SILVER_DIR / 'silver_dim_ports_history.parquet')
     except Exception:
         df_history = pd.DataFrame()
         
     try:
-        df_dim = pd.read_parquet('silver_dim_ports.parquet')
+        df_dim = pd.read_parquet(SILVER_DIR / 'silver_dim_ports.parquet')
     except Exception:
         df_dim = pd.DataFrame()
         
     try:
-        df_fact_status = pd.read_parquet('silver_fact_status.parquet')
+        df_fact_status = pd.read_parquet(SILVER_DIR / 'silver_fact_status.parquet')
     except Exception:
         df_fact_status = pd.DataFrame()
         
     try:
-        df_master = pd.read_parquet('b2c_active_master_ports.parquet')
+        df_master = pd.read_parquet(GOLD_DIR / 'b2c_active_master_ports.parquet')
     except Exception:
         df_master = pd.DataFrame()
         
@@ -122,11 +141,11 @@ with tab_medallion:
     with col_b2:
         st.markdown(t("bronze_hierarchy"))
 
-        ruta_imagen = "foto_connectors.jpg"
-        if os.path.exists(ruta_imagen):
+        ruta_imagen = resolve_asset_path("foto_connectors.jpg")
+        if ruta_imagen.exists():
             subcol_izq, subcol_centro, subcol_der = st.columns([1, 4, 1])
             with subcol_centro:
-                st.image(ruta_imagen, use_container_width=True)
+                st.image(str(ruta_imagen), use_container_width=True)
         else:
             st.warning(t("err_img_not_found", img="foto_connectors.jpg"))
 
@@ -137,16 +156,16 @@ with tab_medallion:
     col_img_left, col_img_right = st.columns(2)
 
     with col_img_left:
-        ruta_parking = "parking.jpg"
-        if os.path.exists(ruta_parking):
-            st.image(ruta_parking, use_container_width=True, caption=t("cap_parking_multi"))
+        ruta_parking = resolve_asset_path("parking.jpg")
+        if ruta_parking.exists():
+            st.image(str(ruta_parking), use_container_width=True, caption=t("cap_parking_multi"))
         else:
             st.warning(t("err_img_not_found", img="parking.jpg"))
 
     with col_img_right:
-        ruta_parking_1 = "parking_1.png"
-        if os.path.exists(ruta_parking_1):
-            st.image(ruta_parking_1, use_container_width=True, caption=t("cap_parking_use"))
+        ruta_parking_1 = resolve_asset_path("parking_1.png")
+        if ruta_parking_1.exists():
+            st.image(str(ruta_parking_1), use_container_width=True, caption=t("cap_parking_use"))
         else:
             st.warning(t("err_img_not_found", img="parking_1.png"))
 
@@ -179,9 +198,9 @@ with tab_medallion:
     col_anat_1, col_anat_2 = st.columns([5, 5])
 
     with col_anat_1:
-        ruta_puerto = "puerto_1.jpg"
-        if os.path.exists(ruta_puerto):
-            st.image(ruta_puerto, use_container_width=True, caption=t("cap_port_img"))
+        ruta_puerto = resolve_asset_path("puerto_1.jpg")
+        if ruta_puerto.exists():
+            st.image(str(ruta_puerto), use_container_width=True, caption=t("cap_port_img"))
         else:
             st.warning(t("err_img_not_found", img="puerto_1.jpg"))
 
@@ -219,7 +238,7 @@ with tab_medallion:
     
     with col_s_m1: 
         if not df_master.empty:
-            columnas_deseadas_master = [c for c in ['station_port_sk', 'event_timestamp', 'target_is_available', 'port_connector_type','use_case' ] if c in df_master.columns]
+            columnas_deseadas_master = [c for c in ['station_port_sk', 'event_timestamp', 'target_is_available', 'port_connector_type', 'use_case'] if c in df_master.columns]
             df_muestra_master = df_master[columnas_deseadas_master].sample(min(5, len(df_master)))
             st.dataframe(df_muestra_master, use_container_width=True, hide_index=True)
         else:
@@ -299,216 +318,220 @@ with tab_estruc:
     
     # SUBTAB 1: Dimensions historical evolution
     with sub_tab1:
-        df_hist = df_history.copy()
-        df_hist['year_updated'] = df_hist['last_updated'].dt.year
+        if not df_history.empty and 'last_updated' in df_history.columns:
+            df_hist = df_history.copy()
+            df_hist['last_updated'] = pd.to_datetime(df_hist['last_updated'], errors='coerce')
+            df_hist['year_updated'] = df_hist['last_updated'].dt.year
 
-        years = sorted(df_hist['year_updated'].dropna().unique())
-        yearly_snapshots = []
-        for yr in years:
-            mask = df_hist['year_updated'] <= yr
-            df_until_yr = df_hist[mask].sort_values('last_updated')
-            latest_ports_yr = df_until_yr.groupby('station_port_sk').last().reset_index()
-            latest_ports_yr['snapshot_year'] = int(yr)
-            yearly_snapshots.append(latest_ports_yr)
+            years = sorted(df_hist['year_updated'].dropna().unique())
+            yearly_snapshots = []
+            for yr in years:
+                mask = df_hist['year_updated'] <= yr
+                df_until_yr = df_hist[mask].sort_values('last_updated')
+                latest_ports_yr = df_until_yr.groupby('station_port_sk').last().reset_index()
+                latest_ports_yr['snapshot_year'] = int(yr)
+                yearly_snapshots.append(latest_ports_yr)
 
-        df_cumulative_snapshots = pd.concat(yearly_snapshots, ignore_index=True)
+            df_cumulative_snapshots = pd.concat(yearly_snapshots, ignore_index=True)
 
-        first_seen_port = df_hist.groupby('station_port_sk')['year_updated'].min().reset_index()
-        first_seen_location = df_hist.groupby('location_id')['year_updated'].min().reset_index()
+            first_seen_port = df_hist.groupby('station_port_sk')['year_updated'].min().reset_index()
+            first_seen_location = df_hist.groupby('location_id')['year_updated'].min().reset_index()
 
-        locations_by_year = first_seen_location.groupby('year_updated').size().reset_index(name='new_locations_added').rename(columns={'year_updated': 'year'})
-        locations_by_year['cum_unique_locations'] = locations_by_year['new_locations_added'].cumsum()
+            locations_by_year = first_seen_location.groupby('year_updated').size().reset_index(name='new_locations_added').rename(columns={'year_updated': 'year'})
+            locations_by_year['cum_unique_locations'] = locations_by_year['new_locations_added'].cumsum()
 
-        new_ports_by_year = first_seen_port.groupby('year_updated').size().reset_index(name='new_ports_added').rename(columns={'year_updated': 'year'})
-        new_ports_by_year['cum_total_ports'] = new_ports_by_year['new_ports_added'].cumsum()
+            new_ports_by_year = first_seen_port.groupby('year_updated').size().reset_index(name='new_ports_added').rename(columns={'year_updated': 'year'})
+            new_ports_by_year['cum_total_ports'] = new_ports_by_year['new_ports_added'].cumsum()
 
-        power_evolution = df_cumulative_snapshots.groupby('snapshot_year').agg(total_installed_kw=('port_power_kw', 'sum')).reset_index().rename(columns={'snapshot_year': 'year'})
+            power_evolution = df_cumulative_snapshots.groupby('snapshot_year').agg(total_installed_kw=('port_power_kw', 'sum')).reset_index().rename(columns={'snapshot_year': 'year'})
 
-        summary_table_gold = locations_by_year[['year', 'cum_unique_locations']].merge(new_ports_by_year, on='year').merge(power_evolution, on='year')
-        summary_table_gold['year_str'] = summary_table_gold['year'].astype(str)
+            summary_table_gold = locations_by_year[['year', 'cum_unique_locations']].merge(new_ports_by_year, on='year').merge(power_evolution, on='year')
+            summary_table_gold['year_str'] = summary_table_gold['year'].astype(str)
 
-        # 1. Combined Chart: Ports and Power
-        fig_evo = go.Figure()
-        fig_evo.add_trace(go.Bar(
-            x=summary_table_gold['year_str'], 
-            y=summary_table_gold['cum_total_ports'], 
-            name=t("legend_ports"),
-            marker_color="#3B82F6",  
-            text=summary_table_gold['cum_total_ports'],
-            textposition='outside',
-            textfont=dict(color="black", size=12, family="Arial")
-        ))
-        fig_evo.add_trace(go.Scatter(
-            x=summary_table_gold['year_str'], 
-            y=summary_table_gold['total_installed_kw'], 
-            name=t("legend_power"), 
-            yaxis="y2",
-            mode="lines+markers+text",
-            line=dict(color="#DC2626", width=2.5),
-            marker=dict(size=7),
-            text=[f"{val/1000:.1f}k kW" for val in summary_table_gold['total_installed_kw']],
-            textposition="top center",
-            textfont=dict(color="black", size=12, family="Arial")
-        ))
-        fig_evo.update_layout(
-            font=dict(color="black", family="Arial"),
-            title="",
-            xaxis=dict(
-                type='category', 
-                title=dict(text=t("axis_year"), font=dict(size=14, color="black", family="Arial")),
-                tickfont=dict(size=12, color="black"),
-                linecolor="black", showline=True, linewidth=1
-            ),
-            yaxis=dict(
-                title=dict(text=t("axis_num_ports"), font=dict(size=14, color="black", family="Arial")),
-                tickfont=dict(size=12, color="black"),
-                range=[0, 2100],
-                showgrid=True, gridcolor="rgba(0,0,0,0.08)",
-                linecolor="black", showline=True, linewidth=1
-            ),
-            yaxis2=dict(
-                title=dict(text=t("axis_installed_power"), font=dict(size=14, color="black", family="Arial")),
-                tickfont=dict(size=12, color="black"),
-                overlaying="y", side="right", showgrid=False,
-                range=[11000, 16000],
-                linecolor="black", showline=True, linewidth=1
-            ),
-            template="plotly_white",
-            legend=dict(
-                orientation="v", yanchor="middle", y=0.5, xanchor="left", x=1.15,  
-                bgcolor="white", bordercolor="rgba(0,0,0,0.2)", borderwidth=1, 
-                font=dict(color="black", size=12)
-            ),
-            height=430,
-            margin=dict(t=25, l=40, r=140, b=30)
-        )
-        
-        _, col_center_1, _ = st.columns([0.2, 5.6, 0.2])
-        with col_center_1:
-            st.markdown(f'<div class="chart-title-single">{t("chart_title_evo")}</div>', unsafe_allow_html=True)
-            st.plotly_chart(fig_evo, use_container_width=True)
+            # 1. Combined Chart: Ports and Power
+            fig_evo = go.Figure()
+            fig_evo.add_trace(go.Bar(
+                x=summary_table_gold['year_str'], 
+                y=summary_table_gold['cum_total_ports'], 
+                name=t("legend_ports"),
+                marker_color="#3B82F6",  
+                text=summary_table_gold['cum_total_ports'],
+                textposition='outside',
+                textfont=dict(color="black", size=12, family="Arial")
+            ))
+            fig_evo.add_trace(go.Scatter(
+                x=summary_table_gold['year_str'], 
+                y=summary_table_gold['total_installed_kw'], 
+                name=t("legend_power"), 
+                yaxis="y2",
+                mode="lines+markers+text",
+                line=dict(color="#DC2626", width=2.5),
+                marker=dict(size=7),
+                text=[f"{val/1000:.1f}k kW" for val in summary_table_gold['total_installed_kw']],
+                textposition="top center",
+                textfont=dict(color="black", size=12, family="Arial")
+            ))
+            fig_evo.update_layout(
+                font=dict(color="black", family="Arial"),
+                title="",
+                xaxis=dict(
+                    type='category', 
+                    title=dict(text=t("axis_year"), font=dict(size=14, color="black", family="Arial")),
+                    tickfont=dict(size=12, color="black"),
+                    linecolor="black", showline=True, linewidth=1
+                ),
+                yaxis=dict(
+                    title=dict(text=t("axis_num_ports"), font=dict(size=14, color="black", family="Arial")),
+                    tickfont=dict(size=12, color="black"),
+                    range=[0, 2100],
+                    showgrid=True, gridcolor="rgba(0,0,0,0.08)",
+                    linecolor="black", showline=True, linewidth=1
+                ),
+                yaxis2=dict(
+                    title=dict(text=t("axis_installed_power"), font=dict(size=14, color="black", family="Arial")),
+                    tickfont=dict(size=12, color="black"),
+                    overlaying="y", side="right", showgrid=False,
+                    range=[11000, 16000],
+                    linecolor="black", showline=True, linewidth=1
+                ),
+                template="plotly_white",
+                legend=dict(
+                    orientation="v", yanchor="middle", y=0.5, xanchor="left", x=1.15,  
+                    bgcolor="white", bordercolor="rgba(0,0,0,0.2)", borderwidth=1, 
+                    font=dict(color="black", size=12)
+                ),
+                height=430,
+                margin=dict(t=25, l=40, r=140, b=30)
+            )
+            
+            _, col_center_1, _ = st.columns([0.2, 5.6, 0.2])
+            with col_center_1:
+                st.markdown(f'<div class="chart-title-single">{t("chart_title_evo")}</div>', unsafe_allow_html=True)
+                st.plotly_chart(fig_evo, use_container_width=True)
 
-        st.markdown("---")
-        
-        # 2. Connector Type Chart
-        df_connector = pd.crosstab(
-            df_cumulative_snapshots['snapshot_year'],
-            df_cumulative_snapshots['port_connector_type']
-        ).reset_index()
-        df_connector['snapshot_year'] = df_connector['snapshot_year'].astype(str)
-        
-        df_conn_melted = df_connector.melt(id_vars='snapshot_year', var_name='Connector_Type', value_name='Port_Count')
-        
-        connector_palette = {
-            'MENNEKES': '#6baed6', 'Mennekes (AC)': '#6baed6',
-            'WALL_OUTLET': '#1f77b4', 'Wall Outlet (Schuko)': '#1f77b4',
-            'CCS_TYPE_2': "#f3acb8", 'CCS Combo 2 (DC)': '#f3acb8',
-            'CHADEMO': '#d62728', 'CHAdeMO (DC)': '#d62728', 'Unknown': '#7f7f7f'
-        }
-        
-        fig_conn = px.line(
-            df_conn_melted, x='snapshot_year', y='Port_Count', color='Connector_Type',
-            color_discrete_map=connector_palette, markers=True,
-            labels={'snapshot_year': t("axis_year"), 'Port_Count': t("axis_num_ports"), 'Connector_Type': t("axis_conn_type")}
-        )
-        fig_conn.update_layout(
-            font=dict(color="black", family="Arial"),
-            title="",
-            xaxis=dict(
-                type='category', title=dict(text=t("axis_year"), font=dict(size=14, color="black")),
-                tickfont=dict(size=12, color="black"), linecolor="black", showline=True, linewidth=1
-            ),
-            yaxis=dict(
-                title=dict(text=t("axis_num_ports"), font=dict(size=14, color="black")),
-                tickfont=dict(size=12, color="black"), showgrid=True, gridcolor="rgba(0,0,0,0.08)",
-                linecolor="black", showline=True, linewidth=1
-            ),
-            template="plotly_white", 
-            height=430,
-            legend=dict(
-                orientation="v", yanchor="middle", y=0.5, xanchor="left", x=1.02, 
-                bgcolor="white", bordercolor="rgba(0,0,0,0.2)", borderwidth=1, font=dict(color="black", size=12)
-            ),
-            margin=dict(t=25, l=40, r=120, b=30)
-        )
-        
-        _, col_center_2, _ = st.columns([0.2, 5.6, 0.2])
-        with col_center_2:
-            st.markdown(f'<div class="chart-title-single">{t("chart_title_conn")}</div>', unsafe_allow_html=True)
-            st.plotly_chart(fig_conn, use_container_width=True)
+            st.markdown("---")
+            
+            # 2. Connector Type Chart
+            df_connector = pd.crosstab(
+                df_cumulative_snapshots['snapshot_year'],
+                df_cumulative_snapshots['port_connector_type']
+            ).reset_index()
+            df_connector['snapshot_year'] = df_connector['snapshot_year'].astype(str)
+            
+            df_conn_melted = df_connector.melt(id_vars='snapshot_year', var_name='Connector_Type', value_name='Port_Count')
+            
+            connector_palette = {
+                'MENNEKES': '#6baed6', 'Mennekes (AC)': '#6baed6',
+                'WALL_OUTLET': '#1f77b4', 'Wall Outlet (Schuko)': '#1f77b4',
+                'CCS_TYPE_2': "#f3acb8", 'CCS Combo 2 (DC)': '#f3acb8',
+                'CHADEMO': '#d62728', 'CHAdeMO (DC)': '#d62728', 'Unknown': '#7f7f7f'
+            }
+            
+            fig_conn = px.line(
+                df_conn_melted, x='snapshot_year', y='Port_Count', color='Connector_Type',
+                color_discrete_map=connector_palette, markers=True,
+                labels={'snapshot_year': t("axis_year"), 'Port_Count': t("axis_num_ports"), 'Connector_Type': t("axis_conn_type")}
+            )
+            fig_conn.update_layout(
+                font=dict(color="black", family="Arial"),
+                title="",
+                xaxis=dict(
+                    type='category', title=dict(text=t("axis_year"), font=dict(size=14, color="black")),
+                    tickfont=dict(size=12, color="black"), linecolor="black", showline=True, linewidth=1
+                ),
+                yaxis=dict(
+                    title=dict(text=t("axis_num_ports"), font=dict(size=14, color="black")),
+                    tickfont=dict(size=12, color="black"), showgrid=True, gridcolor="rgba(0,0,0,0.08)",
+                    linecolor="black", showline=True, linewidth=1
+                ),
+                template="plotly_white", 
+                height=430,
+                legend=dict(
+                    orientation="v", yanchor="middle", y=0.5, xanchor="left", x=1.02, 
+                    bgcolor="white", bordercolor="rgba(0,0,0,0.2)", borderwidth=1, font=dict(color="black", size=12)
+                ),
+                margin=dict(t=25, l=40, r=120, b=30)
+            )
+            
+            _, col_center_2, _ = st.columns([0.2, 5.6, 0.2])
+            with col_center_2:
+                st.markdown(f'<div class="chart-title-single">{t("chart_title_conn")}</div>', unsafe_allow_html=True)
+                st.plotly_chart(fig_conn, use_container_width=True)
 
-        st.markdown("---")
-        
-        # 3. Use Case Chart
-        df_usecase = pd.crosstab(
-            df_cumulative_snapshots['snapshot_year'],
-            df_cumulative_snapshots['use_case']
-        ).reset_index()
-        df_usecase['snapshot_year'] = df_usecase['snapshot_year'].astype(str)
-        
-        df_uc_melted = df_usecase.melt(id_vars='snapshot_year', var_name='Use_Case', value_name='Port_Count')
-        
-        use_case_map = {
-            'Off-Street General': t("uc_parking_car"),
-            'Off-Street Moto': t("uc_parking_moto"),
-            'On-Street General': t("uc_street_car"),
-            'On-Street Moto': t("uc_street_moto")
-        }
-        df_uc_melted['Use_Case'] = df_uc_melted['Use_Case'].replace(use_case_map)
+            st.markdown("---")
+            
+            # 3. Use Case Chart
+            df_usecase = pd.crosstab(
+                df_cumulative_snapshots['snapshot_year'],
+                df_cumulative_snapshots['use_case']
+            ).reset_index()
+            df_usecase['snapshot_year'] = df_usecase['snapshot_year'].astype(str)
+            
+            df_uc_melted = df_usecase.melt(id_vars='snapshot_year', var_name='Use_Case', value_name='Port_Count')
+            
+            use_case_map = {
+                'Off-Street General': t("uc_parking_car"),
+                'Off-Street Moto': t("uc_parking_moto"),
+                'On-Street General': t("uc_street_car"),
+                'On-Street Moto': t("uc_street_moto")
+            }
+            df_uc_melted['Use_Case'] = df_uc_melted['Use_Case'].replace(use_case_map)
 
-        color_uc_palette = {
-            t("uc_parking_car"): '#1E40AF',
-            t("uc_parking_moto"): '#1E40AF',
-            t("uc_street_car"): '#10B981',
-            t("uc_street_moto"): '#10B981'
-        }
-        
-        dash_uc_palette = {
-            t("uc_parking_car"): 'solid',
-            t("uc_parking_moto"): 'dash',
-            t("uc_street_car"): 'solid',
-            t("uc_street_moto"): 'dash'
-        }
-        
-        fig_uc = px.line(
-            df_uc_melted, 
-            x='snapshot_year', 
-            y='Port_Count', 
-            color='Use_Case',
-            line_dash='Use_Case',
-            color_discrete_map=color_uc_palette,
-            line_dash_map=dash_uc_palette,
-            markers=True,
-            labels={'snapshot_year': t("axis_year"), 'Port_Count': t("axis_num_ports"), 'Use_Case': t("axis_use_case")}
-        )
-        
-        fig_uc.update_traces(marker=dict(size=7))
+            color_uc_palette = {
+                t("uc_parking_car"): '#1E40AF',
+                t("uc_parking_moto"): '#1E40AF',
+                t("uc_street_car"): '#10B981',
+                t("uc_street_moto"): '#10B981'
+            }
+            
+            dash_uc_palette = {
+                t("uc_parking_car"): 'solid',
+                t("uc_parking_moto"): 'dash',
+                t("uc_street_car"): 'solid',
+                t("uc_street_moto"): 'dash'
+            }
+            
+            fig_uc = px.line(
+                df_uc_melted, 
+                x='snapshot_year', 
+                y='Port_Count', 
+                color='Use_Case',
+                line_dash='Use_Case',
+                color_discrete_map=color_uc_palette,
+                line_dash_map=dash_uc_palette,
+                markers=True,
+                labels={'snapshot_year': t("axis_year"), 'Port_Count': t("axis_num_ports"), 'Use_Case': t("axis_use_case")}
+            )
+            
+            fig_uc.update_traces(marker=dict(size=7))
 
-        fig_uc.update_layout(
-            font=dict(color="black", family="Arial"),
-            title="",
-            xaxis=dict(
-                type='category', title=dict(text=t("axis_year"), font=dict(size=14, color="black")),
-                tickfont=dict(size=12, color="black"), linecolor="black", showline=True, linewidth=1
-            ),
-            yaxis=dict(
-                title=dict(text=t("axis_num_ports"), font=dict(size=14, color="black")),
-                tickfont=dict(size=12, color="black"), showgrid=True, gridcolor="rgba(0,0,0,0.08)",
-                linecolor="black", showline=True, linewidth=1
-            ),
-            template="plotly_white", 
-            height=430,
-            legend=dict(
-                orientation="v", yanchor="middle", y=0.5, xanchor="left", x=1.02, 
-                bgcolor="white", bordercolor="rgba(0,0,0,0.2)", borderwidth=1, font=dict(color="black", size=12)
-            ),
-            margin=dict(t=25, l=40, r=140, b=30)
-        )
-        
-        _, col_center_3, _ = st.columns([0.2, 5.6, 0.2])
-        with col_center_3:
-            st.markdown(f'<div class="chart-title-single">{t("chart_title_uc")}</div>', unsafe_allow_html=True)
-            st.plotly_chart(fig_uc, use_container_width=True)
+            fig_uc.update_layout(
+                font=dict(color="black", family="Arial"),
+                title="",
+                xaxis=dict(
+                    type='category', title=dict(text=t("axis_year"), font=dict(size=14, color="black")),
+                    tickfont=dict(size=12, color="black"), linecolor="black", showline=True, linewidth=1
+                ),
+                yaxis=dict(
+                    title=dict(text=t("axis_num_ports"), font=dict(size=14, color="black")),
+                    tickfont=dict(size=12, color="black"), showgrid=True, gridcolor="rgba(0,0,0,0.08)",
+                    linecolor="black", showline=True, linewidth=1
+                ),
+                template="plotly_white", 
+                height=430,
+                legend=dict(
+                    orientation="v", yanchor="middle", y=0.5, xanchor="left", x=1.02, 
+                    bgcolor="white", bordercolor="rgba(0,0,0,0.2)", borderwidth=1, font=dict(color="black", size=12)
+                ),
+                margin=dict(t=25, l=40, r=140, b=30)
+            )
+            
+            _, col_center_3, _ = st.columns([0.2, 5.6, 0.2])
+            with col_center_3:
+                st.markdown(f'<div class="chart-title-single">{t("chart_title_uc")}</div>', unsafe_allow_html=True)
+                st.plotly_chart(fig_uc, use_container_width=True)
+        else:
+            st.info(t("err_dim_empty"))
 
     # SUBTAB 2: Recent dimension - Catalog
     with sub_tab2:
@@ -637,10 +660,10 @@ with tab_estruc:
     with sub_tab3:
         st.markdown(t("sec2_fact_intro"))
 
-        if 'df_master' in locals() or 'df_master' in globals():
+        if not df_master.empty:
             df_fact = df_master.copy()
             if 'event_timestamp' in df_fact.columns:
-                df_fact['event_timestamp'] = pd.to_datetime(df_fact['event_timestamp'])
+                df_fact['event_timestamp'] = pd.to_datetime(df_fact['event_timestamp'], errors='coerce')
                 df_fact['year'] = df_fact['event_timestamp'].dt.year
                 df_fact['month'] = df_fact['event_timestamp'].dt.month
                 df_fact['hour'] = df_fact['event_timestamp'].dt.hour
@@ -666,7 +689,7 @@ with tab_estruc:
             if t("temp_opt_monthly") in temporal_level or "Mensual" in temporal_level or "Monthly" in temporal_level:
                 month_dist_df = df_fact['month'].value_counts().sort_index().reset_index()
                 month_dist_df.columns = ['month_num', 'Event_Count']
-                month_dist_df['Month_Name'] = month_dist_df['month_num'].apply(lambda m: calendar.month_name[m])
+                month_dist_df['Month_Name'] = month_dist_df['month_num'].apply(lambda m: calendar.month_name[int(m)])
                 month_dist_df['Percentage'] = (month_dist_df['Event_Count'] / len(df_fact)) * 100
 
                 current_title = t("chart_temp_monthly")
@@ -694,7 +717,7 @@ with tab_estruc:
             else:
                 hour_dist_df = df_fact['hour'].value_counts().sort_index().reset_index()
                 hour_dist_df.columns = ['Hour', 'Event_Count']
-                hour_dist_df['Hour_Str'] = hour_dist_df['Hour'].apply(lambda h: f"{h:02d}:00")
+                hour_dist_df['Hour_Str'] = hour_dist_df['Hour'].apply(lambda h: f"{int(h):02d}:00")
                 hour_dist_df['Percentage'] = (hour_dist_df['Event_Count'] / len(df_fact)) * 100
 
                 current_title = t("chart_temp_hourly")
@@ -819,7 +842,7 @@ with tab_estruc:
 
             # 3. Heatmap: Availability
             if 'target_is_available' in df_fact.columns and 'hour' in df_fact.columns and 'day_of_week_name' in df_fact.columns:
-                df_fact['hour_str'] = df_fact['hour'].apply(lambda h: f"{h:02d}:00")
+                df_fact['hour_str'] = df_fact['hour'].apply(lambda h: f"{int(h):02d}:00")
                 heatmap_data = pd.crosstab(
                     df_fact['day_of_week_name'], df_fact['hour_str'], 
                     values=df_fact['target_is_available'], 
@@ -858,6 +881,11 @@ with tab_estruc:
                     tickfont=dict(size=12, color="black"),
                     linecolor="black", showline=True, linewidth=1 
                 )
+
+                _, col_c_hm, _ = st.columns([0.2, 5.6, 0.2])
+                with col_c_hm:
+                    st.markdown(f'<div class="chart-title-single">{t("heatmap_z_title")}</div>', unsafe_allow_html=True)
+                    st.plotly_chart(fig_heatmap, use_container_width=True)
         else:
             st.warning(t("err_master_not_found"))
 
@@ -865,114 +893,113 @@ with tab_estruc:
 with tab_eda:
     st.markdown(t("sec3_intro"))
 
-    # 1. Automatic data preparation from df_master
-    df = df_master.copy()
+    if not df_master.empty:
+        # 1. Automatic data preparation from df_master
+        df = df_master.copy()
 
-    if 'year' not in df.columns:
-        if 'event_timestamp' in df.columns:
-            df['year'] = pd.to_datetime(df['event_timestamp']).dt.year
-        elif 'timestamp' in df.columns:
-            df['year'] = pd.to_datetime(df['timestamp']).dt.year
+        if 'year' not in df.columns:
+            if 'event_timestamp' in df.columns:
+                df['year'] = pd.to_datetime(df['event_timestamp'], errors='coerce').dt.year
+            elif 'timestamp' in df.columns:
+                df['year'] = pd.to_datetime(df['timestamp'], errors='coerce').dt.year
 
-    port_col = 'station_port_sk' if 'station_port_sk' in df.columns else ('port_id' if 'port_id' in df.columns else 'station_id')
-    power_col = 'port_power_kw' if 'port_power_kw' in df.columns else ('power_kw' if 'power_kw' in df.columns else 'kw')
-    connector_col = 'port_connector_type' if 'port_connector_type' in df.columns else ('connector_type' if 'connector_type' in df.columns else 'conector')
-    uc_col = 'use_case' if 'use_case' in df.columns else ('caso_uso' if 'caso_uso' in df.columns else 'access_type')
+        port_col = 'station_port_sk' if 'station_port_sk' in df.columns else ('port_id' if 'port_id' in df.columns else 'station_id')
+        power_col = 'port_power_kw' if 'port_power_kw' in df.columns else ('power_kw' if 'power_kw' in df.columns else 'kw')
+        connector_col = 'port_connector_type' if 'port_connector_type' in df.columns else ('connector_type' if 'connector_type' in df.columns else 'conector')
 
-    df_active_by_year = df.drop_duplicates(subset=['year', port_col]).copy()
+        # 2. Power breakdown by connector type
+        st.subheader(t("sec3_power_dist_title"))
+        df_active_ports = df.drop_duplicates(subset=[port_col], keep='last').copy()
 
-    # 2. Power breakdown by connector type
-    st.subheader(t("sec3_power_dist_title"))
-    df_active_ports = df.drop_duplicates(subset=[port_col], keep='last').copy()
+        def standardize_power(kw):
+            try:
+                val = float(kw)
+                if val in [3.20, 3.60, 3.68]:
+                    return '3.6 kW'
+                elif val in [7.20, 7.36]:
+                    return '7.2 kW'
+                elif val == 22.00:
+                    return '22.0 kW'
+                elif val == 50.00:
+                    return '50.0 kW'
+                elif val in [43.00, 44.00]:
+                    return '43-44 kW'
+                else:
+                    return f'{val} kW'
+            except (ValueError, TypeError):
+                return t("val_unknown")
 
-    def standardize_power(kw):
-        try:
-            val = float(kw)
-            if val in [3.20, 3.60, 3.68]:
-                return '3.6 kW'
-            elif val in [7.20, 7.36]:
-                return '7.2 kW'
-            elif val == 22.00:
-                return '22.0 kW'
-            elif val == 50.00:
-                return '50.0 kW'
-            elif val in [43.00, 44.00]:
-                return '43-44 kW'
-            else:
-                return f'{val} kW'
-        except (ValueError, TypeError):
-            return t("val_unknown")
+        df_active_ports['power_clean'] = df_active_ports[power_col].apply(standardize_power)
 
-    df_active_ports['power_clean'] = df_active_ports[power_col].apply(standardize_power)
+        conn_totals = df_active_ports.groupby(connector_col).size().reset_index(name='total')
+        conn_totals_sorted = conn_totals.sort_values(by='total', ascending=True)
+        connector_order = conn_totals_sorted[connector_col].tolist()
 
-    # Total count by connector type
-    conn_totals = df_active_ports.groupby(connector_col).size().reset_index(name='total')
-    conn_totals_sorted = conn_totals.sort_values(by='total', ascending=True)
-    connector_order = conn_totals_sorted[connector_col].tolist()
+        category_order = ['3.6 kW', '7.2 kW', '22.0 kW', '50.0 kW', '43-44 kW']
 
-    category_order = ['3.6 kW', '7.2 kW', '22.0 kW', '50.0 kW', '43-44 kW']
-
-    fig_power_conn_clean = px.histogram(
-        df_active_ports, 
-        y=connector_col, 
-        color='power_clean',
-        orientation='h',
-        category_orders={
-            'power_clean': category_order,
-            connector_col: connector_order
-        },
-        labels={
-            connector_col: t("chart_power_conn"), 
-            'count': t("chart_active_ports_count"), 
-            'power_clean': t("chart_power_label")
-        },
-        color_discrete_map={
-            '3.6 kW': '#1f77b4',
-            '7.2 kW': "#62a5d4",
-            '22.0 kW': "#b0c7fc",
-            '50.0 kW': '#d62728',
-            '43-44 kW': '#f3acb8'
-        }
-    )
-    fig_power_conn_clean.add_trace(go.Scatter(
-        x=conn_totals['total'],
-        y=conn_totals[connector_col],
-        mode="text",
-        text=[f" {val}" for val in conn_totals['total']],
-        textposition="middle right",
-        textfont=dict(color="black", size=12, family="Arial"),
-        showlegend=False,
-        hoverinfo="skip"
-    ))
-
-    max_conn_ports = conn_totals['total'].max()
-
-    fig_power_conn_clean.update_layout(
-        font=dict(color="black", family="Arial"),
-        template="plotly_white",
-        height=380,
-        margin=dict(t=20, l=40, r=160, b=40),
-        legend=dict(
-            title=dict(text=t("chart_power_legend"), font=dict(size=12, color="black")),
-            font=dict(color="black", size=12),
-            bgcolor="white", 
-            bordercolor="rgba(0,0,0,0.2)", 
-            borderwidth=1,
-            x=1.02,
-            y=0.5,
-            yanchor="middle"
+        fig_power_conn_clean = px.histogram(
+            df_active_ports, 
+            y=connector_col, 
+            color='power_clean',
+            orientation='h',
+            category_orders={
+                'power_clean': category_order,
+                connector_col: connector_order
+            },
+            labels={
+                connector_col: t("chart_power_conn"), 
+                'count': t("chart_active_ports_count"), 
+                'power_clean': t("chart_power_label")
+            },
+            color_discrete_map={
+                '3.6 kW': '#1f77b4',
+                '7.2 kW': "#62a5d4",
+                '22.0 kW': "#b0c7fc",
+                '50.0 kW': '#d62728',
+                '43-44 kW': '#f3acb8'
+            }
         )
-    )
-    fig_power_conn_clean.update_xaxes(
-        title=dict(text=t("chart_active_ports_count"), font=dict(size=14, color="black")), 
-        showticklabels=False,
-        range=[0, max_conn_ports * 1.15],
-        linecolor="black", showline=True
-    )
-    fig_power_conn_clean.update_yaxes(
-        title=dict(text=t("chart_power_conn"), font=dict(size=14, color="black")), 
-        tickfont=dict(size=12, color="black"), 
-        linecolor="black", showline=True
-    )
+        fig_power_conn_clean.add_trace(go.Scatter(
+            x=conn_totals['total'],
+            y=conn_totals[connector_col],
+            mode="text",
+            text=[f" {val}" for val in conn_totals['total']],
+            textposition="middle right",
+            textfont=dict(color="black", size=12, family="Arial"),
+            showlegend=False,
+            hoverinfo="skip"
+        ))
 
-    st.plotly_chart(fig_power_conn_clean, use_container_width=True)
+        max_conn_ports = conn_totals['total'].max()
+
+        fig_power_conn_clean.update_layout(
+            font=dict(color="black", family="Arial"),
+            template="plotly_white",
+            height=380,
+            margin=dict(t=20, l=40, r=160, b=40),
+            legend=dict(
+                title=dict(text=t("chart_power_legend"), font=dict(size=12, color="black")),
+                font=dict(color="black", size=12),
+                bgcolor="white", 
+                bordercolor="rgba(0,0,0,0.2)", 
+                borderwidth=1,
+                x=1.02,
+                y=0.5,
+                yanchor="middle"
+            )
+        )
+        fig_power_conn_clean.update_xaxes(
+            title=dict(text=t("chart_active_ports_count"), font=dict(size=14, color="black")), 
+            showticklabels=False,
+            range=[0, max_conn_ports * 1.15],
+            linecolor="black", showline=True
+        )
+        fig_power_conn_clean.update_yaxes(
+            title=dict(text=t("chart_power_conn"), font=dict(size=14, color="black")), 
+            tickfont=dict(size=12, color="black"), 
+            linecolor="black", showline=True
+        )
+
+        st.plotly_chart(fig_power_conn_clean, use_container_width=True)
+    else:
+        st.warning(t("err_master_not_found"))

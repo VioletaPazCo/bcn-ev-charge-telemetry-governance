@@ -1,4 +1,3 @@
-# translations.py
 import streamlit as st
 
 TEXTS = {
@@ -8,7 +7,7 @@ TEXTS = {
         "nav_desc_title": "Descripción de la Red",
         "nav_cat_product": "Producto / Gobernanza",
         "nav_cat_presentation": "Presentación & Análisis",
-        
+
         # --- App Config & Header (b2g_governance.py & network_description.py) ---
         "app_title": "Endolla B2G — Gobernanza de Red",
         "header_title": "Gobernanza de Datos - Red ENDOLLA Barcelona (B2G)",
@@ -33,18 +32,18 @@ TEXTS = {
         "layer_orphan": "🔴 Registros Telemétricos Huérfanos",
         "layer_epoch": "⚙️ Fallos de Sensor Epoch",
         "layer_desync": "🟡 Activos Silenciosos (Desincronizados)",
-        
+
         # --- Layer Names & Badges ---
         "lname_active": "Red Activa",
         "lname_orphan": "Registros Huérfanos",
         "lname_epoch": "Fallos Epoch",
         "lname_desync": "Gobernanza Desincronizada",
-        
+
         "badge_active": "🟢 Activo / Sano",
         "badge_orphan": "🔴 Cuarentena / Huérfano",
         "badge_epoch": "⚙️ Fallo Epoch",
         "badge_desync": "🟡 SKU Desincronizado / Lag",
-        
+
         # --- Summary Banner ---
         "layer_view_prefix": "Capa Visualización:",
         "banner_title": "Resumen de la Capa Seleccionada ({layer_name}):",
@@ -53,7 +52,7 @@ TEXTS = {
         "banner_scope": "Alcance Físico:",
         "banner_scope_detail": "{locations} Ubicaciones Únicas | {stations} Estaciones | {ports} Puertos Únicos",
         "banner_power": "Rango de Potencia (Mín / Mediana / Máx):",
-        
+
         # --- Map ---
         "map_title": "### Mapa de Infraestructura",
         "map_street": "Calle",
@@ -64,7 +63,7 @@ TEXTS = {
         "map_ports": "puertos",
         "map_affected_ports": "Puertos Afectados:",
         "map_no_addr": "Ubicación sin dirección explícita",
-        
+
         # --- Charts & Categorizations ---
         "infra_details_title": "### Detalle de Atributos de Infraestructura",
         "val_motorcycle": "Motocicleta",
@@ -78,21 +77,21 @@ TEXTS = {
         "chart_pie_hover": "<b>%{label}</b><br>Puertos: %{value}<br>Cuota: %{percent}<extra></extra>",
         "chart_legend_loc_type": "Tipo de Ubicación",
         "info_no_uc": "Sin datos o atributos de caso de uso disponibles para esta capa.",
-        "info_no_conn": "ℹ️️ Tipos de conector no disponibles para esta capa.",
-        
+        "info_no_conn": "ℹ Tipos de conector no disponibles para esta capa.",
+
         # --- Power Distribution Section ---
         "power_dist_title": "3.3. Distribución de Puertos por Conector y Potencia Nominal",
         "chart_power_conn": "Tipo de Conector",
         "chart_power_legend": "Potencia Nominal",
         "chart_power_label": "Potencia Instalada",
         "chart_active_ports_count": "Cantidad de Puertos Activos",
-        
+
         # --- Top Locations Section ---
         "top_loc_title": "### Análisis de Afectación por Ubicación",
         "top_loc_chart_title": "<b>Top 10 Ubicaciones Afectadas ({layer_name})</b>",
         "top_loc_x_title": "Total de Registros",
         "top_loc_prefix": "Ubicación ",
-        
+
         # --- Quarantine Audit Section ---
         "audit_title": "### Auditoría de Causa Raíz (Cuarentena)",
         "audit_table_title": "#### Tabla Resumen de Cuarentena",
@@ -104,24 +103,24 @@ TEXTS = {
         "status_map_yes": "✅ Sí (Geolocalizado)",
         "status_map_no": "No (Coordenadas no mapeadas)",
         "audit_breakdown_header": "<br>**Desglose Agrupado por Causa Raíz**",
-        
+
         "tab_case_a": "📌 Caso A: Estación Válida | Puerto no Registrado",
         "tab_case_b": "📌 Caso B: Ubicación Válida | Estación y Puerto no Registrados",
         "tab_case_c": "📌 Caso C: Coordenadas No Mapeadas",
-        
+
         "desc_case_a": "**Diagnóstico:** La ubicación y estación existen en el catálogo maestro, pero la telemetría emite valores de `port_id` no registrados.",
         "desc_case_b": "**Diagnóstico:** La ubicación física existe en el catálogo, pero los IDs de estación y puerto no están registrados en el inventario activo.",
         "desc_case_c": "**Diagnóstico:** Eventos emitidos con IDs de ubicación/estación inexistentes o coordenadas geográficas inválidas.",
-        
+
         "metric_affected_events": "Eventos Afectados",
         "metric_stations_involved": "Estaciones Involucradas",
         "metric_locations_involved": "Ubicaciones Involucradas",
-        
+
         "tbl_loc_id": "ID Ubicación",
         "tbl_station_id": "ID Estación",
         "tbl_emitted_ports": "Puertos Emitidos en Cuarentena",
         "tbl_total_events": "Eventos Totales",
-        
+
         # --- Silent / Desynced Assets Section ---
         "desync_audit_title": "### Auditoría de Causa Raíz — Activos Silenciosos / Desincronizados",
 
@@ -137,7 +136,7 @@ TEXTS = {
         "bronze_coords": "Las coordenadas geográficas (latitud y longitud) están informadas a nivel de **Ubicación**.",
         "cap_parking_multi": "Múltiples puertos de recarga en parking",
         "cap_parking_use": "Puerto de recarga en uso",
-        "err_img_not_found": "No se encontró la imagen '{img}' en la carpeta raíz del proyecto.",
+        "err_img_not_found": "No se encontró la imagen '{img}' en la carpeta assets/ del proyecto.",
 
         "silver_title": "SILVER: Tratamiento, Limpieza y Gobernanza de Datos",
         "tbl_dim_title": "#### Tabla de Dimensiones",
@@ -243,17 +242,16 @@ TEXTS = {
 
         "sec3_intro": "Análisis del crecimiento histórico acumulado, distribución por casos de uso y perfil técnico de conectores y potencias nominales.",
         "sec3_power_dist_title": "Distribución de Puertos por Conector y Potencia Nominal",
-        "val_unknown": "Desconocido",
-        "err_master_not_found": "El DataFrame 'df_master' no está disponible en el entorno actual para procesar la telemetría."
+        "err_master_not_found": "El DataFrame 'df_master' no está disponible en el entorno actual para procesar la telemetría.",
     },
-    
+
     "EN": {
         # --- App Routing & Navigation (app.py) ---
         "nav_b2g_title": "B2G - Network Governance",
         "nav_desc_title": "Network Description",
         "nav_cat_product": "Product / Governance",
         "nav_cat_presentation": "Presentation & Analysis",
-        
+
         # --- App Config & Header (b2g_governance.py & network_description.py) ---
         "app_title": "Endolla B2G — Network Governance",
         "header_title": "Data Governance - ENDOLLA Barcelona Network (B2G)",
@@ -270,7 +268,7 @@ TEXTS = {
         "kpi_desync": "🟡 Desynchronized Governance",
         "kpi_desync_sub": "(Catalog vs Telemetry Lag)",
         "unit_ports": "ports",
-        
+
         # --- Sidebar ---
         "sidebar_header": "🔍 Governance Filters",
         "sidebar_radio_label": "Select Layer to Inspect:",
@@ -278,18 +276,18 @@ TEXTS = {
         "layer_orphan": "🔴 Orphan Telemetry Records",
         "layer_epoch": "⚙️ Epoch Sensor Faults",
         "layer_desync": "🟡 Silent Assets (Desynchronized)",
-        
+
         # --- Layer Names & Badges ---
         "lname_active": "Active Network",
         "lname_orphan": "Orphan Records",
         "lname_epoch": "Epoch Faults",
         "lname_desync": "Desynchronized Governance",
-        
+
         "badge_active": "🟢 Active / Healthy",
         "badge_orphan": "🔴 Quarantine / Orphan",
         "badge_epoch": "⚙️ Epoch Fault",
         "badge_desync": "🟡 SKU Desynced / Lag",
-        
+
         # --- Summary Banner ---
         "layer_view_prefix": "Visualization Layer:",
         "banner_title": "Selected Layer Summary ({layer_name}):",
@@ -298,7 +296,7 @@ TEXTS = {
         "banner_scope": "Physical Scope:",
         "banner_scope_detail": "{locations} Unique Locations | {stations} Stations | {ports} Unique Ports",
         "banner_power": "Power Range (Min / Median / Max):",
-        
+
         # --- Map ---
         "map_title": "### Infrastructure Map",
         "map_street": "On-Street",
@@ -309,7 +307,7 @@ TEXTS = {
         "map_ports": "ports",
         "map_affected_ports": "Affected Ports:",
         "map_no_addr": "Location without explicit address",
-        
+
         # --- Charts & Categorizations ---
         "infra_details_title": "### Infrastructure Attribute Details",
         "val_motorcycle": "Motorcycle",
@@ -324,20 +322,20 @@ TEXTS = {
         "chart_legend_loc_type": "Location Type",
         "info_no_uc": "No use case data or attributes available for this layer.",
         "info_no_conn": "ℹ️ Connector types not available for this layer.",
-        
+
         # --- Power Distribution Section ---
         "power_dist_title": "3.3. Distribution of Ports by Connector and Nominal Power",
         "chart_power_conn": "Connector Type",
         "chart_power_legend": "Nominal Power",
         "chart_power_label": "Installed Power",
         "chart_active_ports_count": "Active Ports Count",
-        
+
         # --- Top Locations Section ---
         "top_loc_title": "### Location Impact Analysis",
         "top_loc_chart_title": "<b>Top 10 Affected Locations ({layer_name})</b>",
         "top_loc_x_title": "Total Records",
         "top_loc_prefix": "Location ",
-        
+
         # --- Quarantine Audit Section ---
         "audit_title": "### Root Cause Audit (Quarantine)",
         "audit_table_title": "#### Quarantine Summary Table",
@@ -349,24 +347,24 @@ TEXTS = {
         "status_map_yes": "✅ Yes (Geolocated)",
         "status_map_no": "No (Unmapped Coordinates)",
         "audit_breakdown_header": "<br>**Breakdown Grouped by Root Cause**",
-        
+
         "tab_case_a": "📌 Case A: Valid Station | Unregistered Port",
         "tab_case_b": "📌 Case B: Valid Location | Unregistered Station & Port",
         "tab_case_c": "📌 Case C: Unmapped Coordinates",
-        
+
         "desc_case_a": "**Diagnosis:** Location and station exist in master catalog, but telemetry emits unregistered `port_id` values.",
         "desc_case_b": "**Diagnosis:** Physical location exists in catalog, but station and port IDs are not registered in active inventory.",
         "desc_case_c": "**Diagnosis:** Events emitted with non-existent location/station IDs or invalid geographical coordinates.",
-        
+
         "metric_affected_events": "Affected Events",
         "metric_stations_involved": "Stations Involved",
         "metric_locations_involved": "Locations Involved",
-        
+
         "tbl_loc_id": "Location ID",
         "tbl_station_id": "Station ID",
         "tbl_emitted_ports": "Emitted Ports in Quarantine",
         "tbl_total_events": "Total Events",
-        
+
         # --- Silent / Desynced Assets Section ---
         "desync_audit_title": "### Root Cause Audit — Silent / Desynchronized Assets",
 
@@ -382,7 +380,7 @@ TEXTS = {
         "bronze_coords": "Geographical coordinates (latitude and longitude) are reported at the **Location** level.",
         "cap_parking_multi": "Multiple EV charging ports in parking facility",
         "cap_parking_use": "EV charging port in use",
-        "err_img_not_found": "Image '{img}' was not found in the project root directory.",
+        "err_img_not_found": "Image '{img}' was not found in the project assets/ directory.",
 
         "silver_title": "SILVER: Processing, Cleaning & Data Governance",
         "tbl_dim_title": "#### Dimension Table",
@@ -488,15 +486,20 @@ TEXTS = {
 
         "sec3_intro": "Analysis of historical cumulative growth, distribution by use cases, and technical profile of connectors and nominal power.",
         "sec3_power_dist_title": "Port Distribution by Connector and Nominal Power",
-        "val_unknown": "Unknown",
-        "err_master_not_found": "DataFrame 'df_master' is not available in the current environment to process telemetry."
-    }
+        "err_master_not_found": "DataFrame 'df_master' is not available in the current environment to process telemetry.",
+    },
 }
+
 
 def t(key: str, **kwargs) -> str:
     """Helper function to fetch translated text based on session state."""
     lang = st.session_state.get("lang", "ES")
-    text = TEXTS.get(lang, {}).get(key, key)
+    text = TEXTS.get(lang, {}).get(key)
+    if text is None:
+        text = TEXTS.get("ES", {}).get(key, key)
     if kwargs:
-        return text.format(**kwargs)
+        try:
+            return text.format(**kwargs)
+        except KeyError:
+            return text
     return text
