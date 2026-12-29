@@ -1,105 +1,113 @@
-# ⚡ Endolla Barcelona — B2G Data Governance & Assurance Dashboard
+# Endolla Barcelona — B2G Data Governance & Assurance Dashboard
 
-[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://b2g-governance-endolla-bcn.streamlit.app)
+Live Demo: https://b2g-governance-endolla-bcn.streamlit.app
 
-🚀 **Live Demo:** [https://b2g-governance-endolla-bcn.streamlit.app](https://b2g-governance-endolla-bcn.streamlit.app)
+## Overview
 
----
+Business-to-Government (B2G) data governance and monitoring infrastructure for **Endolla Barcelona**, the public electric vehicle (EV) charging network in Barcelona.
 
-## 📌 Project Overview
+Built on Open Data BCN JSON feeds, the project audits telemetry and catalog integrity, detects operational anomalies (orphaned records, epoch timestamp faults, silent/desynchronized assets), and provides a bilingual (Spanish / English) Streamlit application to support municipal oversight and SLA monitoring.
 
-**Business-to-Government (B2G) Data Governance**: dashboard and analytics infrastructure for **Endolla Barcelona**, the public electric vehicle (EV) charging network in Barcelona.
+## Internationalization & Localization (i18n)
 
-The primary objective of this project is to audit telemetry data quality and integrity, detect operational anomalies (ghost ports, status desynchronizations, orphaned records), and provide an interactive, bilingual (Spanish/English) analytical platform to support municipal decision-making and service SLA monitoring.
+The application supports Spanish and English for international stakeholders, public administrators, and technical auditors:
 
----
+- Centralized Translation Engine: Driven by `translations.py` for dictionary-based text mapping and dynamic UI rendering.
+- Language Toggle: Real-time state persistence across pages via the Streamlit sidebar.
+- Localized Analytics: Dynamic labels across Plotly charts, Folium maps, and data tables.
 
-## 🌐 Internationalization & Localization (i18n)
+## Data Architecture & Medallion Pipeline
 
-The application features native multi-language support (Spanish 🇪🇸 / English 🇬🇧) designed for international stakeholders, public administrators, and technical auditors:
-* **Centralized Translation Engine:** Driven by a modular `translations.py` architecture for dictionary-based text mapping and dynamic UI rendering.
-* **Seamless Language Toggle:** Real-time state persistence across pages via Streamlit sidebar context.
-* **Localized Analytics:** Dynamic label formatting across interactive Plotly charts, spatial Folium maps, and data tables.
+The pipeline follows a Medallion architecture (Bronze -> Silver -> Gold) with a composite surrogate key (`station_port_sk = station_id + "_" + port_id`) to resolve identifier collisions across stations and enforce relational joins:
 
----
+```text
+[ Raw Telemetry Logs / Open Data BCN ]
+                     |
+                     v
+[ 01_b2g_profiling_audit.ipynb ] -> Ingestion & Integrity Audit
+                     |
+                     v
+[ 02_b2g_medallion_etl.ipynb ] -> Cleaning, Type Casting & Quarantine (Bronze -> Silver)
+                     |
+                     +-------> [ Quarantine Tables (.parquet) ] (Orphans, Epoch, Desynced)
+                     |
+                     v
+      [ Gold Analytics / Parquet ] -> Master & metadata tables for reporting
+                     |
+                     v
+      [ Streamlit Application ] -> Multipage B2G Dashboard
+```
 
-## ⚙️ Data Architecture & Medallion Pipeline
+- **Bronze:** Raw JSON ingestion from Open Data BCN (`Location -> Station -> Port`) under `data/bronze/`.
+- **Silver:** Type normalization, schema pruning, SCD Type 2 history, `target_is_available` derivation (`1` only when status is `AVAILABLE`), and core tables (`silver_dim_ports.parquet`, `silver_dim_ports_history.parquet`, `silver_fact_status.parquet`) under `data/silver/`.
+- **Gold:** Analytical and governance outputs (`b2c_active_master_ports.parquet`, `stations_metadata.parquet`, `b2g_quarantine_orphans.parquet`, `b2g_quarantine_epoch.parquet`, `b2g_desynced_ghost_ports.parquet`, `b2g_orphaned_catalog_entities.parquet`) under `data/gold/`.
 
-The data pipeline follows a **Medallion Architecture (Bronze ➔ Silver ➔ Gold)** to ensure complete data traceability, auditability, and high-performance querying:
+## Tech Stack
 
-    [ Raw Telemetry Logs / Open Data BCN ]
-                         │
-                         ▼
-     [ 01_data_profiling_and_integrity_audit.ipynb ] ➔ Ingestion & Integrity Audit
-                         │
-                         ▼
-     [ 02_medallion_pipeline_etl.ipynb ] ➔ Cleaning, Type Casting & Quarantine (Bronze to Silver)
-                         │
-                         ├───────► [ Quarantine Tables (.parquet) ] (Orphans, Desynced & Ghost Ports)
-                         │
-                         ▼
-          [ Gold Analytics / Parquet ] ➔ Clean master tables for reporting & downstream app
-                         │
-                         ▼
-          [ Streamlit Application ] ➔ Live Interactive Dashboard
+- Core & Storage: Python (`pandas`, `numpy`, `pyarrow` for `.parquet` artifacts).
+- Visualization & Maps: `plotly`, `folium`, `streamlit-folium`.
+- Web App: `streamlit`.
 
----
+## Data Quality & Governance Audit Findings
 
-## 🛠️ Tech Stack & Tools
+Base audited volume: over 15,700 records, with 97.5% operating in a synchronized, healthy state.
 
-* **Core Language & Data Processing:** Python (`Pandas`, `NumPy`, `PyArrow` for high-performance `.parquet` storage).
-* **Data Visualization:** `Plotly`, `Folium` (interactive spatial maps for urban mobility analysis).
-* **Web App & Deployment:** `Streamlit` (Community Cloud).
-* **Architecture & i18n:** Centralized Translation Dictionary Module (`translations.py`), Medallion Pipeline, Automated Quarantine Isolation.
+| Layer / Category | Records | Locations | Stations | Ports | Share / Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Active Network | 15,356 | 140 | 933 | 1,780 | Telemetry + catalog baseline |
+| Quarantine: Orphans | 294 | 18 | 26 | 37 | 1.87% (`b2g_quarantine_orphans.parquet`) |
+| Quarantine: Epoch Faults | 99 | 21 | 55 | 99 | 0.63%; `1970-12-31 23:00:00+00:00` (`b2g_quarantine_epoch.parquet`) |
+| Quarantine: Silent Catalog | 16 | 7 | 10 | 16 | Catalog assets without telemetry (`b2g_desynced_ghost_ports.parquet`) |
 
----
+### Orphan Telemetry Breakdown
 
-## 🔍 Data Quality & Governance Audit Findings
+- **Case A (unregistered port, valid station/location):** 4.76% — geolocatable.
+- **Case B (unregistered station & port, valid location):** 72.79% — geolocatable.
+- **Case C (missing location / unmapped coordinates):** 22.45% — non-geolocatable.
 
-Through the automated data assurance pipeline, the system detects and isolates the following operational anomalies:
+### Scope & Limitations
 
-* **Orphaned Telemetry Records (`b2g_quarantine_orphans.parquet`):** Telemetry status events referenced to connectors, stations, or locations missing from the active master catalog (classified into Case A, Case B, and non-geolocatable Case C orphans).
-* **Silent Infrastructure & Ghost Ports (`b2g_desynced_ghost_ports.parquet`):** Master catalog infrastructure that remains inactive or desynchronized with no telemetry events registered during the auditing period.
-* **Timestamp & Epoch Anomalies (`b2g_quarantine_epoch.parquet`):** Corrupted telemetry logs containing default Unix epoch timestamps (`1970-12-31 23:00:00+00:00`).
-* **Silver/Gold Optimization:** Cleaned master dimensions and facts (`silver_dim_ports.parquet`, `silver_fact_status.parquet`, `stations_metadata.parquet`) engineered for sub-second dashboard rendering.
----
+The current pipeline processes batch snapshots from Open Data BCN rather than a live streaming broker, so alert latency under continuous stress is not yet validated; the Medallion layout is prepared for future real-time scaling.
 
-## 📂 Repository Structure
+## Repository Structure
 
-    .
-    ├── .devcontainer/                                  # Development container configuration
-    ├── pages/                                          # Secondary dashboard pages
-    │   ├── b2g_governance.py                           # B2G Governance & Audit module
-    │   └── network_description.py                      # Network evolution & EDA module
-    ├── app.py                                          # Main Streamlit application entry point & router
-    ├── translations.py                                 # Centralized i18n translation dictionary & helper
-    ├── b2g_data_profiling_and_integrity_audit_01.ipynb # Notebook 01: Data Profiling & Audit
-    ├── b2g_medallion_pipeline_etl_02.ipynb              # Notebook 02: Medallion ETL & Quarantine
-    ├── b2g_quarantine_*.parquet                        # Automated data quality quarantine tables
-    ├── silver_*.parquet / stations_metadata.parquet    # Processed Parquet analytical datasets
-    ├── sprint13_informe_violeta_correa.pdf             # Executive report on governance findings
-    ├── requirements.txt                                # Python project dependencies
-    └── README.md                                       # Main documentation
+```text
+.
+├── .devcontainer/
+├── assets/
+├── data/
+│   ├── bronze/
+│   ├── silver/
+│   └── gold/
+├── notebooks/
+│   ├── 01_b2g_profiling_audit.ipynb
+│   └── 02_b2g_medallion_etl.ipynb
+├── pages/
+│   ├── b2g_governance.py
+│   └── network_description.py
+├── app.py
+├── translations.py
+├── requirements.txt
+└── README.md
+```
 
----
-
-## 🚀 How to Run Locally
+## How to Run Locally
 
 ### Requirements
 
-* Python 3.10 or higher
-* Dependencies listed in `requirements.txt`
+- Python 3.10 or higher
+- Dependencies listed in `requirements.txt`
 
 ### Terminal Commands
 
-    git clone https://github.com/VioletaPazCo/b2g-governance-endolla-bcn.git
-    cd b2g-governance-endolla-bcn
-    pip install -r requirements.txt
-    streamlit run app.py
+```bash
+git clone [https://github.com/VioletaPazCo/b2g-governance-endolla-bcn.git](https://github.com/VioletaPazCo/b2g-governance-endolla-bcn.git)
+cd b2g-governance-endolla-bcn
+pip install -r requirements.txt
+streamlit run app.py
+```
 
----
+## Author
 
-## 👤 Author
-
-**Violeta Correa** — Data Analyst & Data Assurance Engineer  
-[LinkedIn](https://www.linkedin.com/in/violeta-correa) | [GitHub](https://github.com/VioletaPazCo)
+Violeta Correa — Data Analyst & Data Assurance Engineer  
+https://www.linkedin.com/in/violeta-correa-data | https://github.com/VioletaPazCo
