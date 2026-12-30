@@ -610,38 +610,61 @@ with tab_estruc:
                     'total_ports': ('port_id' if 'port_id' in df_colab.columns else df_colab.columns[0], 'count'),
                     'lat': (lat_col, 'first'), 'lon': (lon_col, 'first')
                 }
-                if addr_col: agg_dict['address'] = (addr_col, 'first')
-                if onstreet_col: agg_dict['onstreet_location'] = (onstreet_col, 'first')
+                if addr_col:
+                    agg_dict['address'] = (addr_col, 'first')
+                if onstreet_col:
+                    agg_dict['onstreet_location'] = (onstreet_col, 'first')
 
                 df_location_density = df_colab.groupby(loc_id_col).agg(**agg_dict).reset_index().dropna(subset=['lat', 'lon'])
                 
-                if 'address' not in df_location_density.columns: df_location_density['address'] = "Ubicación Endolla"
+                if 'address' not in df_location_density.columns:
+                    df_location_density['address'] = "Ubicación Endolla"
 
+                hover_data_cfg = {'lat': False, 'lon': False, 'total_ports': True}
                 if 'onstreet_location' in df_location_density.columns:
                     df_location_density['ubicacion_tipo'] = df_location_density['onstreet_location'].map({
                         True: t("val_street"), False: t("val_parking")
                     }).fillna(t("val_unknown"))
                     color_arg = 'ubicacion_tipo'
+                    hover_data_cfg['ubicacion_tipo'] = False
                 else:
                     color_arg = None
-                    
-                fig_loc_map = px.scatter_mapbox(
-                    df_location_density, lat='lat', lon='lon', size='total_ports', color=color_arg, size_max=24,
+
+                map_kwargs = dict(
+                    data_frame=df_location_density,
+                    lat='lat',
+                    lon='lon',
+                    size='total_ports',
+                    color=color_arg,
+                    size_max=24,
                     color_discrete_map={t("val_parking"): "#1F56EC", t("val_street"): "#F80909"},
-                    hover_name='address', hover_data={'lat': False, 'lon': False, 'total_ports': True, 'ubicacion_tipo': False},
+                    hover_name='address',
+                    hover_data=hover_data_cfg,
                     zoom=12.65,
                     center={'lat': 41.4020, 'lon': 2.1620},
-                    opacity=0.85
+                    opacity=0.85,
                 )
 
-                fig_loc_map.update_layout(
-                    font=dict(color="black", family="Arial"),
-                    title="",
-                    legend_title_text=t("chart_legend_loc_type"),
-                    mapbox_style="open-street-map", 
-                    height=530,
-                    margin=dict(t=20, l=0, r=0, b=0)
-                )
+                if hasattr(px, "scatter_map"):
+                    fig_loc_map = px.scatter_map(**map_kwargs)
+                    fig_loc_map.update_layout(
+                        font=dict(color="black", family="Arial"),
+                        title="",
+                        legend_title_text=t("chart_legend_loc_type"),
+                        map_style="open-street-map",
+                        height=530,
+                        margin=dict(t=20, l=0, r=0, b=0),
+                    )
+                else:
+                    fig_loc_map = px.scatter_mapbox(**map_kwargs)
+                    fig_loc_map.update_layout(
+                        font=dict(color="black", family="Arial"),
+                        title="",
+                        legend_title_text=t("chart_legend_loc_type"),
+                        mapbox_style="open-street-map",
+                        height=530,
+                        margin=dict(t=20, l=0, r=0, b=0),
+                    )
 
                 config_hd = {
                     'toImageButtonOptions': {

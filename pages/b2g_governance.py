@@ -381,7 +381,8 @@ if is_data_loaded:
                     tooltip=f"{address} — {total_ports} {t('map_ports')}",
                 ).add_to(map_object)
 
-    st_folium(map_object, width=None, use_container_width=True, height=500)
+    st_folium(map_object, use_container_width=True, height=500, returned_objects=[])
+
 
     # 7. Visualizations
     if selected_view_mode != t("layer_orphan"):
@@ -467,7 +468,10 @@ if is_data_loaded:
                     },
                     text_auto=True,
                 )
-                fig_uc.update_traces(textposition='outside')
+                fig_uc.update_traces(
+                  textposition='outside',
+                  hovertemplate="<b>%{x}</b><br>%{fullData.name}: %{y:,}<extra></extra>"
+                )
                 fig_uc.update_xaxes(
                     showline=True,
                     linewidth=1,
@@ -651,7 +655,10 @@ if is_data_loaded:
                 labels={'ID_Ubicacion': ''},
                 text_auto=True,
             )
-            fig_top_loc.update_traces(textposition='outside')
+            fig_top_loc.update_traces(
+              textposition='outside',
+              hovertemplate="<b>%{y}</b><br>%{x:,}<extra></extra>"
+            )
             fig_top_loc.update_xaxes(
                 title=t("top_loc_x_title"),
                 title_font=dict(color='black', size=12),
