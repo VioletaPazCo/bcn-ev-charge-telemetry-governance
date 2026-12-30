@@ -22,43 +22,6 @@ CONNECTOR_COLOR_MAP = {
     'Unknown': '#7f7f7f',
 }
 
-# Inline DivIcon pin helper (immune to Leaflet.AwesomeMarkers CDN issues on Streamlit Cloud)
-COLOR_HEX_MAP = {
-    "green": "#10B981",
-    "red": "#E74C3C",
-    "purple": "#9B59B6",
-    "orange": "#F39C12",
-}
-
-def make_pin_icon(color_name: str, is_parking: bool = False) -> folium.DivIcon:
-    bg = COLOR_HEX_MAP.get(color_name, "#10B981")
-    symbol = "P" if is_parking else "▲"
-    radius = "4px" if is_parking else "50%"
-    font_size = "13px" if is_parking else "12px"
-    html = f"""
-    <div style="
-        background-color: {bg};
-        color: #FFFFFF;
-        width: 24px;
-        height: 24px;
-        border-radius: {radius};
-        border: 2px solid #FFFFFF;
-        box-shadow: 0 2px 5px rgba(0,0,0,0.35);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-family: Arial, sans-serif;
-        font-size: {font_size};
-        font-weight: 700;
-        line-height: 1;
-    ">{symbol}</div>
-    """
-    return folium.DivIcon(
-        icon_size=(24, 24),
-        icon_anchor=(12, 12),
-        html=html,
-    )
-
 # Resolve repository root safely regardless of execution directory
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_ROOT = REPO_ROOT / "data" if (REPO_ROOT / "data").exists() else Path.cwd() / "data"
@@ -361,9 +324,10 @@ if is_data_loaded:
             loc_address = loc_row.get('address_address_string', f"Location ID: {loc_row.get('location_id')}")
             car_pts = int(loc_row.get('car_ports_count', 0))
             moto_pts = int(loc_row.get('moto_ports_count', 0))
-            onstreet = bool(loc_row.get('onstreet_location', True))
+            onstreet = loc_row.get('onstreet_location', True)
 
             location_type_label = t("map_street") if onstreet else t("map_parking")
+            specific_icon = "tree" if onstreet else "parking"
 
             popup_html = f"""
             <div style="font-family: Arial, sans-serif; width: 210px;">
@@ -383,7 +347,7 @@ if is_data_loaded:
             folium.Marker(
                 location=[loc_row['latitude'], loc_row['longitude']],
                 popup=folium.Popup(popup_html, max_width=240),
-                icon=make_pin_icon(layer_color, is_parking=(not onstreet)),
+                icon=folium.Icon(color=layer_color, icon=specific_icon, prefix="fa"),
                 tooltip=f"{loc_address} ({location_type_label})",
             ).add_to(map_object)
     else:
@@ -395,6 +359,7 @@ if is_data_loaded:
                 total_ports = int(loc_row['total_ports'])
                 address = loc_row.get('address', t('map_no_addr'))
 
+                specific_icon = "tree"
                 location_type_label = t("map_audit")
 
                 popup_html = f"""
@@ -412,11 +377,11 @@ if is_data_loaded:
                 folium.Marker(
                     location=[lat, lon],
                     popup=folium.Popup(popup_html, max_width=250),
-                    icon=make_pin_icon(layer_color, is_parking=False),
+                    icon=folium.Icon(color=layer_color, icon=specific_icon, prefix="fa"),
                     tooltip=f"{address} — {total_ports} {t('map_ports')}",
                 ).add_to(map_object)
 
-    st_folium(map_object, use_container_width=True, height=500, returned_objects=[])
+    st_folium(map_object, width=None, use_container_width=True, height=500)
 
     # 7. Visualizations
     if selected_view_mode != t("layer_orphan"):
@@ -502,10 +467,7 @@ if is_data_loaded:
                     },
                     text_auto=True,
                 )
-                fig_uc.update_traces(
-                    textposition='outside',
-                    hovertemplate="<b>%{x}</b><br>%{fullData.name}: %{y:,}<extra></extra>"
-                )
+                fig_uc.update_traces(textposition='outside')
                 fig_uc.update_xaxes(
                     showline=True,
                     linewidth=1,
@@ -689,10 +651,7 @@ if is_data_loaded:
                 labels={'ID_Ubicacion': ''},
                 text_auto=True,
             )
-            fig_top_loc.update_traces(
-                textposition='outside',
-                hovertemplate="<b>%{y}</b><br>%{x:,}<extra></extra>"
-            )
+            fig_top_loc.update_traces(textposition='outside')
             fig_top_loc.update_xaxes(
                 title=t("top_loc_x_title"),
                 title_font=dict(color='black', size=12),
