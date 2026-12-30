@@ -319,36 +319,36 @@ if is_data_loaded:
     st.markdown(t("map_title"))
     map_object = folium.Map(location=[41.3851, 2.1734], zoom_start=13, tiles="OpenStreetMap")
 
+    color_hex_map = {
+        "green": "#10B981",
+        "red": "#EF4444",
+        "purple": "#8B5CF6",
+        "orange": "#F59E0B",
+    }
+    marker_hex = color_hex_map.get(layer_color, "#10B981")
+
     if selected_view_mode == t("layer_active"):
         for _, loc_row in df_gold.iterrows():
             loc_address = loc_row.get('address_address_string', f"Location ID: {loc_row.get('location_id')}")
             car_pts = int(loc_row.get('car_ports_count', 0))
             moto_pts = int(loc_row.get('moto_ports_count', 0))
             onstreet = loc_row.get('onstreet_location', True)
-
             location_type_label = t("map_street") if onstreet else t("map_parking")
-            specific_icon = "tree" if onstreet else "parking"
 
-            popup_html = f"""
-            <div style="font-family: Arial, sans-serif; width: 210px;">
-                <span style="font-size: 11px; color: #555; font-weight: bold; text-transform: uppercase;">{location_type_label}</span>
-                <h4 style="margin: 4px 0 8px 0; color: #2C3E50; font-size: 13px;">{loc_address}</h4>
-                <hr style="border: 0; border-top: 1px solid #eee; margin: 5px 0;">
-                <ul style="padding-left: 15px; margin: 5px 0; font-size: 12px; color: #333;">
-                    <li><b>{t('map_car_ports')}</b> {car_pts} {t('map_ports')}</li>
-                    <li><b>{t('map_moto_ports')}</b> {moto_pts} {t('map_ports')}</li>
-                </ul>
-                <div style="margin-top: 8px; padding: 4px; background-color: #f8f9fa; border-radius: 4px; text-align: center;">
-                    <span style="font-size: 11px; font-weight: bold;">{badge}</span>
-                </div>
-            </div>
-            """
+            tooltip_text = (
+                f"{loc_address} ({location_type_label}) | "
+                f"{t('map_car_ports')} {car_pts} | {t('map_moto_ports')} {moto_pts}"
+            )
 
-            folium.Marker(
+            folium.CircleMarker(
                 location=[loc_row['latitude'], loc_row['longitude']],
-                popup=folium.Popup(popup_html, max_width=240),
-                icon=folium.Icon(color=layer_color, icon=specific_icon, prefix="fa"),
-                tooltip=f"{loc_address} ({location_type_label})",
+                radius=7,
+                color=marker_hex,
+                weight=2,
+                fill=True,
+                fill_color=marker_hex,
+                fill_opacity=0.85,
+                tooltip=tooltip_text,
             ).add_to(map_object)
     else:
         df_layer_agg = aggregate_other_layer_locations(current_df)
@@ -359,26 +359,17 @@ if is_data_loaded:
                 total_ports = int(loc_row['total_ports'])
                 address = loc_row.get('address', t('map_no_addr'))
 
-                specific_icon = "tree"
-                location_type_label = t("map_audit")
+                tooltip_text = f"{address} — {total_ports} {t('map_ports')} ({badge})"
 
-                popup_html = f"""
-                <div style="font-family: Arial, sans-serif; width: 230px;">
-                    <span style="font-size: 11px; color: #555; font-weight: bold; text-transform: uppercase;">{location_type_label}</span>
-                    <p style="font-size: 12px; color: #2C3E50; font-weight: bold; margin: 4px 0;">{address}</p>
-                    <hr style="border: 0; border-top: 1px solid #eee; margin: 5px 0;">
-                    <p style="font-size: 12px; color: #333; margin: 5px 0;"><b>{t('map_affected_ports')}</b> {total_ports}</p>
-                    <div style="margin-top: 8px; padding: 4px; background-color: #f8f9fa; border-radius: 4px; text-align: center;">
-                        <span style="font-size: 11px; font-weight: bold;">{badge}</span>
-                    </div>
-                </div>
-                """
-
-                folium.Marker(
+                folium.CircleMarker(
                     location=[lat, lon],
-                    popup=folium.Popup(popup_html, max_width=250),
-                    icon=folium.Icon(color=layer_color, icon=specific_icon, prefix="fa"),
-                    tooltip=f"{address} — {total_ports} {t('map_ports')}",
+                    radius=8,
+                    color=marker_hex,
+                    weight=2,
+                    fill=True,
+                    fill_color=marker_hex,
+                    fill_opacity=0.85,
+                    tooltip=tooltip_text,
                 ).add_to(map_object)
 
     st_folium(
