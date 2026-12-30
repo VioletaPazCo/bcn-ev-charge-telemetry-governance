@@ -381,7 +381,13 @@ if is_data_loaded:
                     tooltip=f"{address} — {total_ports} {t('map_ports')}",
                 ).add_to(map_object)
 
-    st_folium(map_object, width=None, use_container_width=True, height=500)
+    st_folium(
+        map_object,
+        width=None,
+        use_container_width=True,
+        height=500,
+        key=f"b2g_map_{selected_view_mode}_{t('header_title')}",
+    )
 
     # 7. Visualizations
     if selected_view_mode != t("layer_orphan"):
