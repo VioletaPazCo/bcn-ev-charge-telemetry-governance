@@ -4,8 +4,7 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
-import folium
-from streamlit_folium import st_folium
+import pydeck as pdk
 
 from translations import t
 
@@ -19,42 +18,77 @@ CONNECTOR_COLOR_MAP = {
     'CCS Combo 2 (DC)': '#f3acb8',
     'CHADEMO': '#d62728',
     'CHAdeMO (DC)': '#d62728',
-    'Unknown': '#7f7f7f',
+    'Unknown': '#7f7f7f'
 }
 
-# Resolve repository root safely regardless of execution directory
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DATA_ROOT = REPO_ROOT / "data" if (REPO_ROOT / "data").exists() else Path.cwd() / "data"
-GOLD_DIR = DATA_ROOT / "gold"
-SILVER_DIR = DATA_ROOT / "silver"
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+GOLD_DIR = DATA_DIR / "gold"
 
-# 1. Custom CSS (page_config is centralized in app.py)
-st.markdown(
-    """
+# 1. Custom CSS (single set_page_config lives in app.py)
+st.markdown("""
     <style>
-        [data-testid="collapsedControl"] { display: none; }
         .kpi-card-subtext {
             font-size: 12px;
             color: #6c757d;
-            margin-top: -10px;
-            margin-bottom: 10px;
+            margin-top: -6px;
+            margin-bottom: 2px;
         }
         .metric-banner {
             background-color: #f8f9fa;
-            border-left: 4px solid #1f77b4;
+            border-left: 4px solid #005A9C;
             padding: 12px 16px;
             border-radius: 4px;
             margin-bottom: 20px;
         }
+        .metric-banner-list {
+            margin: 6px 0 0 0;
+            padding-left: 22px;
+        }
+        .metric-banner-list li {
+            margin-bottom: 2px;
+        }
+        /* Rounded KPI boxes + compact metric sizing so "37 puertos" / "16 puertos" fit cleanly */
+        div[data-testid="stVerticalBlockBorderWrapper"]:has([data-testid="stMetric"]) {
+            border-radius: 12px !important;
+            border-color: #CBD5E1 !important;
+            background-color: #FFFFFF;
+            padding: 10px 14px;
+        }
+        div[data-testid="stVerticalBlockBorderWrapper"]:has([data-testid="stMetric"]) [data-testid="stMetricValue"] {
+            font-size: clamp(1.35rem, 2.1vw, 1.95rem) !important;
+            line-height: 1.15 !important;
+        }
+        /* Visible rounded borders on st.container(border=True) chart frames */
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > div > [data-testid="stPlotlyChart"]),
+        div[data-testid="stVerticalBlockBorderWrapper"][style*="border"] {
+            border-radius: 12px !important;
+            border-color: #CBD5E1 !important;
+            background-color: #FFFFFF;
+            padding: 8px 12px;
+        }
+        /* Endolla blue accent for sidebar radio & Root Cause Audit tabs */
+        section[data-testid="stSidebar"] div[role="radiogroup"] label[data-checked="true"] {
+            color: #005A9C;
+            font-weight: 600;
+        }
+        button[data-baseweb="tab"][aria-selected="true"] {
+            color: #005A9C !important;
+            border-bottom-color: #005A9C !important;
+        }
+        button[data-baseweb="tab"]:hover {
+            color: #005A9C !important;
+        }
+        div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+            background-color: #005A9C !important;
+        }
     </style>
-    """,
-    unsafe_allow_html=True,
-)
+""", unsafe_allow_html=True)
 
 st.title(t("header_title"))
 st.markdown(t("header_subtitle"))
 
-# 2. Data loading (Medallion architecture)
+# 2. Data loading
 @st.cache_data
 def load_b2g_data():
     df_gold_metadata = pd.read_parquet(GOLD_DIR / "stations_metadata.parquet")
@@ -68,14 +102,7 @@ def load_b2g_data():
     except Exception:
         df_orphaned_catalog = pd.DataFrame()
 
-    return (
-        df_gold_metadata,
-        df_active_ports,
-        df_orphan_events,
-        df_epoch_faults,
-        df_desynced_assets,
-        df_orphaned_catalog,
-    )
+    return df_gold_metadata, df_active_ports, df_orphan_events, df_epoch_faults, df_desynced_assets, df_orphaned_catalog
 
 try:
     df_gold, df_active_cached, df_orphans, df_epoch, df_desynced, df_orphaned_cat = load_b2g_data()
@@ -83,9 +110,7 @@ try:
     is_data_loaded = True
 except Exception as loading_error:
     st.error(f"Error loading production artifacts: {loading_error}")
-    st.info(
-        f"Verify that .parquet files exist under '{GOLD_DIR}' and '{SILVER_DIR}'."
-    )
+    st.info(f"Verify that necessary .parquet files exist in '{GOLD_DIR}'.")
     is_data_loaded = False
 
 # Helper functions
@@ -101,16 +126,8 @@ def aggregate_other_layer_locations(df):
     if df.empty or len(df.columns) == 0:
         return pd.DataFrame()
 
-    lat_col = (
-        'latitude'
-        if 'latitude' in df.columns
-        else ('station_coordinates_latitude' if 'station_coordinates_latitude' in df.columns else None)
-    )
-    lon_col = (
-        'longitude'
-        if 'longitude' in df.columns
-        else ('station_coordinates_longitude' if 'station_coordinates_longitude' in df.columns else None)
-    )
+    lat_col = 'latitude' if 'latitude' in df.columns else ('station_coordinates_latitude' if 'station_coordinates_latitude' in df.columns else None)
+    lon_col = 'longitude' if 'longitude' in df.columns else ('station_coordinates_longitude' if 'station_coordinates_longitude' in df.columns else None)
     loc_col = 'location_id' if 'location_id' in df.columns else None
 
     if not lat_col or not lon_col:
@@ -140,11 +157,7 @@ def aggregate_other_layer_locations(df):
 
 # 3. Active Network Filtering & KPIs
 if is_data_loaded:
-    date_fact_col = (
-        'event_timestamp'
-        if 'event_timestamp' in df_active.columns
-        else ('event_timestamp_dt' if 'event_timestamp_dt' in df_active.columns else None)
-    )
+    date_fact_col = 'event_timestamp' if 'event_timestamp' in df_active.columns else ('event_timestamp_dt' if 'event_timestamp_dt' in df_active.columns else None)
 
     if date_fact_col and not df_active.empty:
         df_active[date_fact_col] = pd.to_datetime(df_active[date_fact_col])
@@ -155,23 +168,15 @@ if is_data_loaded:
         active_ports_365_sk = port_last_seen[port_last_seen >= active_threshold_dt].index
 
         df_active_sane = df_active[
-            (df_active['station_port_sk'].isin(active_ports_365_sk))
-            & (df_active[date_fact_col] >= active_threshold_dt)
+            (df_active['station_port_sk'].isin(active_ports_365_sk)) &
+            (df_active[date_fact_col] >= active_threshold_dt)
         ].copy()
     else:
         df_active_sane = df_active.copy()
 
     # Official counts
-    active_ports_count = (
-        df_active_sane['station_port_sk'].nunique()
-        if 'station_port_sk' in df_active_sane.columns
-        else get_unique_ports_count(df_active_sane)
-    )
-    total_historical_ports = (
-        df_active['station_port_sk'].nunique()
-        if 'station_port_sk' in df_active.columns
-        else active_ports_count
-    )
+    active_ports_count = df_active_sane['station_port_sk'].nunique() if 'station_port_sk' in df_active_sane.columns else get_unique_ports_count(df_active_sane)
+    total_historical_ports = df_active['station_port_sk'].nunique() if 'station_port_sk' in df_active.columns else active_ports_count
 
     orphan_ports_count = get_unique_ports_count(df_orphans)
     orphan_events_count = len(df_orphans)
@@ -179,33 +184,30 @@ if is_data_loaded:
     epoch_events_count = len(df_epoch)
     desynced_ports_count = get_unique_ports_count(df_desynced)
 
-    # KPI Cards rendering
+    # KPI Cards rendering (unified with sidebar layer terminology + rounded boxes)
     col_active, col_orphan, col_epoch, col_desync = st.columns(4)
 
     pct_active = (active_ports_count / total_historical_ports * 100) if total_historical_ports > 0 else 0
-    col_active.metric(t("kpi_active"), f"{active_ports_count:,}")
-    col_active.markdown(
-        f"<div class='kpi-card-subtext'>{t('kpi_active_sub', pct=pct_active, total=total_historical_ports)}</div>",
-        unsafe_allow_html=True,
-    )
 
-    col_orphan.metric(t("kpi_orphan"), f"{orphan_ports_count:,} {t('unit_ports')}")
-    col_orphan.markdown(
-        f"<div class='kpi-card-subtext'>{t('kpi_orphan_sub', events=orphan_events_count)}</div>",
-        unsafe_allow_html=True,
-    )
+    with col_active:
+        with st.container(border=True):
+            st.metric(t("layer_active"), f"{active_ports_count:,}")
+            st.markdown(f"<div class='kpi-card-subtext'>{t('kpi_active_sub', pct=pct_active, total=total_historical_ports)}</div>", unsafe_allow_html=True)
 
-    col_epoch.metric(t("kpi_epoch"), f"{epoch_ports_count:,} {t('unit_ports')}")
-    col_epoch.markdown(
-        f"<div class='kpi-card-subtext'>{t('kpi_epoch_sub', events=epoch_events_count)}</div>",
-        unsafe_allow_html=True,
-    )
+    with col_orphan:
+        with st.container(border=True):
+            st.metric(t("layer_orphan"), f"{orphan_ports_count:,} {t('unit_ports')}")
+            st.markdown(f"<div class='kpi-card-subtext'>{t('kpi_orphan_sub', events=orphan_events_count)}</div>", unsafe_allow_html=True)
 
-    col_desync.metric(t("kpi_desync"), f"{desynced_ports_count:,} {t('unit_ports')}")
-    col_desync.markdown(
-        f"<div class='kpi-card-subtext'>{t('kpi_desync_sub')}</div>",
-        unsafe_allow_html=True,
-    )
+    with col_epoch:
+        with st.container(border=True):
+            st.metric(t("layer_epoch"), f"{epoch_ports_count:,} {t('unit_ports')}")
+            st.markdown(f"<div class='kpi-card-subtext'>{t('kpi_epoch_sub', events=epoch_events_count)}</div>", unsafe_allow_html=True)
+
+    with col_desync:
+        with st.container(border=True):
+            st.metric(t("layer_desync"), f"{desynced_ports_count:,} {t('unit_ports')}")
+            st.markdown(f"<div class='kpi-card-subtext'>{t('kpi_desync_sub')}</div>", unsafe_allow_html=True)
 
     # 4. Control Sidebar Panel
     st.sidebar.header(t("sidebar_header"))
@@ -220,6 +222,7 @@ if is_data_loaded:
     selected_view_mode = st.sidebar.radio(
         t("sidebar_radio_label"),
         layer_options,
+        label_visibility="collapsed",
     )
 
     if selected_view_mode == t("layer_active"):
@@ -245,20 +248,9 @@ if is_data_loaded:
 
     st.subheader(f"{t('layer_view_prefix')} {selected_view_mode}")
 
-    # 5. Summary Banner
+    # 5. Summary Banner (indented bullet points)
     temporal_range = t("banner_no_time")
-    found_date_col = (
-        next(
-            (
-                col
-                for col in ['event_timestamp', 'event_timestamp_dt', 'port_last_updated', 'last_updated']
-                if col in current_df.columns
-            ),
-            None,
-        )
-        if not current_df.empty
-        else None
-    )
+    found_date_col = next((col for col in ['event_timestamp', 'event_timestamp_dt', 'port_last_updated', 'last_updated'] if col in current_df.columns), None) if not current_df.empty else None
 
     if found_date_col and not current_df.empty:
         try:
@@ -277,22 +269,10 @@ if is_data_loaded:
         unique_locations = df_gold['location_id'].nunique() if 'location_id' in df_gold.columns else len(df_gold)
         unique_stations = current_df['station_id'].nunique() if 'station_id' in current_df.columns else "N/A"
         unique_ports = active_ports_count
-        power_info = (
-            f"{df_gold['min_power_kw'].min():.1f} kW / {df_gold['max_power_kw'].median():.1f} kW / {df_gold['max_power_kw'].max():.1f} kW"
-            if 'max_power_kw' in df_gold.columns
-            else "N/A"
-        )
+        power_info = f"{df_gold['min_power_kw'].min():.1f} kW / {df_gold['max_power_kw'].median():.1f} kW / {df_gold['max_power_kw'].max():.1f} kW" if 'max_power_kw' in df_gold.columns else "N/A"
     else:
-        unique_locations = (
-            current_df['location_id'].nunique()
-            if ('location_id' in current_df.columns and not current_df.empty)
-            else "N/A"
-        )
-        unique_stations = (
-            current_df['station_id'].nunique()
-            if ('station_id' in current_df.columns and not current_df.empty)
-            else "N/A"
-        )
+        unique_locations = current_df['location_id'].nunique() if ('location_id' in current_df.columns and not current_df.empty) else "N/A"
+        unique_stations = current_df['station_id'].nunique() if ('station_id' in current_df.columns and not current_df.empty) else "N/A"
         unique_ports = get_unique_ports_count(current_df)
         power_info = "N/A"
         if 'port_power_kw' in current_df.columns and current_df['port_power_kw'].notnull().any():
@@ -306,105 +286,176 @@ if is_data_loaded:
     st.markdown(
         f"""
         <div class="metric-banner">
-            <b>{t('banner_title', layer_name=layer_name)}</b><br>
-            • <b>{t('banner_time')}</b> {temporal_range}<br>
-            • <b>{t('banner_scope')}</b> {scope_detail}<br>
-            • <b>{t('banner_power')}</b> {power_info}
+            <b>{t('banner_title', layer_name=layer_name)}</b>
+            <ul class="metric-banner-list">
+                <li><b>{t('banner_time')}</b> {temporal_range}</li>
+                <li><b>{t('banner_scope')}</b> {scope_detail}</li>
+                <li><b>{t('banner_power')}</b> {power_info}</li>
+            </ul>
         </div>
         """,
-        unsafe_allow_html=True,
+        unsafe_allow_html=True
     )
 
-    # 6. Folium Map Rendering
+    # 6. Map Rendering (pydeck IconLayer + tooltip en cajita)
     st.markdown(t("map_title"))
-    map_object = folium.Map(location=[41.3851, 2.1734], zoom_start=13, tiles="OpenStreetMap")
 
-    color_hex_map = {
-        "green": "#10B981",
-        "red": "#EF4444",
-        "purple": "#8B5CF6",
-        "orange": "#F59E0B",
+    raw_base_url = "https://raw.githubusercontent.com/VioletaPazCo/endolla-b2g/main/assets"
+
+    color_rgb_map = {
+        "green": [16, 185, 129],
+        "red": [239, 68, 68],
+        "purple": [139, 92, 246],
+        "orange": [245, 158, 11],
     }
-    marker_hex = color_hex_map.get(layer_color, "#10B981")
+    rgb = color_rgb_map.get(layer_color, [16, 185, 129])
 
     if selected_view_mode == t("layer_active"):
-        for _, loc_row in df_gold.iterrows():
-            loc_address = loc_row.get('address_address_string', f"Location ID: {loc_row.get('location_id')}")
-            car_pts = int(loc_row.get('car_ports_count', 0))
-            moto_pts = int(loc_row.get('moto_ports_count', 0))
-            onstreet = loc_row.get('onstreet_location', True)
-            location_type_label = t("map_street") if onstreet else t("map_parking")
+        df_map = df_gold.copy()
+        if df_map.empty:
+            st.info(t("map_no_data") if "map_no_data" in globals() else "Sin ubicaciones para mostrar.")
+        else:
+            if "onstreet_location" not in df_map.columns:
+                df_map["onstreet_location"] = True
 
-            tooltip_text = (
-                f"{loc_address} ({location_type_label}) | "
-                f"{t('map_car_ports')} {car_pts} | {t('map_moto_ports')} {moto_pts}"
+            df_map["tipo_label"] = df_map["onstreet_location"].map(
+                lambda v: t("map_street") if bool(v) else t("map_parking")
             )
-            popup_text = f"{location_type_label}: {loc_address} — {tooltip_text.split('|', 1)[1].strip()} ({badge})"
+            df_map["icon_data"] = df_map["onstreet_location"].map(
+                lambda v: {
+                    "url": f"{raw_base_url}/street.png" if bool(v) else f"{raw_base_url}/parking.png",
+                    "width": 128,
+                    "height": 128,
+                    "anchorY": 128,
+                    "mask": True,
+                }
+            )
+            df_map["badge_label"] = badge
+            df_map["car_pts"] = df_map.get("car_ports_count", 0)
+            df_map["car_pts"] = df_map["car_pts"].fillna(0).astype(int)
+            df_map["moto_pts"] = df_map.get("moto_ports_count", 0)
+            df_map["moto_pts"] = df_map["moto_pts"].fillna(0).astype(int)
 
-            folium.CircleMarker(
-                location=[loc_row['latitude'], loc_row['longitude']],
-                radius=7,
-                color=marker_hex,
-                weight=2,
-                fill=True,
-                fill_color=marker_hex,
-                fill_opacity=0.85,
-                tooltip=tooltip_text,
-                popup=folium.Popup(popup_text, max_width=260),
-            ).add_to(map_object)
+            if "address_address_string" in df_map.columns:
+                df_map["addr"] = df_map["address_address_string"].fillna("")
+            elif "location_id" in df_map.columns:
+                df_map["addr"] = df_map["location_id"].astype(str)
+            else:
+                df_map["addr"] = ""
+
+            layer = pdk.Layer(
+                "IconLayer",
+                data=df_map,
+                get_icon="icon_data",
+                get_position=["longitude", "latitude"],
+                get_size=36,
+                size_scale=1,
+                get_color=rgb,
+                pickable=True,
+            )
+            tooltip = {
+                "html": (
+                    "<div style='font-family:Arial,sans-serif; min-width:200px; max-width:260px; line-height:1.35;'>"
+                    "<div style='font-size:10px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; margin-bottom:4px;'>"
+                    "{tipo_label} · {badge_label}</div>"
+                    "<div style='font-size:12px; font-weight:700; margin-bottom:5px;'>{addr}</div>"
+                    "<div style='border-top:1px solid #e2e8f0; padding-top:5px; font-size:11px;'>"
+                    "<div><b>Coches:</b> {car_pts}</div>"
+                    "<div><b>Motos:</b> {moto_pts}</div>"
+                    "</div>"
+                    "</div>"
+                ),
+                "style": {
+                    "backgroundColor": "#FFFFFF",
+                    "color": "#0F172A",
+                    "border": "1.5px solid #CBD5E1",
+                    "borderRadius": "8px",
+                    "padding": "8px 10px",
+                    "boxShadow": "0 6px 18px rgba(15,23,42,0.18)",
+                },
+            }
+            deck = pdk.Deck(
+                layers=[layer],
+                initial_view_state=pdk.ViewState(latitude=41.3851, longitude=2.1734, zoom=12.5),
+                map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+                tooltip=tooltip,
+            )
+            st.pydeck_chart(deck, width="stretch", height=500)
     else:
         df_layer_agg = aggregate_other_layer_locations(current_df)
-        if not df_layer_agg.empty:
-            for _, loc_row in df_layer_agg.iterrows():
-                lat = loc_row['latitude']
-                lon = loc_row['longitude']
-                total_ports = int(loc_row['total_ports'])
-                address = loc_row.get('address', t('map_no_addr'))
+        if df_layer_agg.empty:
+            st.info("Sin ubicaciones de auditoría para esta capa.")
+        else:
+            df_map = df_layer_agg.copy()
+            df_map["tipo_label"] = t("map_audit")
+            df_map["badge_label"] = badge
+            df_map["total_ports"] = df_map.get("total_ports", 0)
+            df_map["total_ports"] = df_map["total_ports"].fillna(0).astype(int)
+            df_map["addr"] = df_map.get("address", t("map_no_addr")).fillna(t("map_no_addr"))
+            df_map["icon_data"] = df_map.apply(
+                lambda _: {
+                    "url": f"{raw_base_url}/street.png",
+                    "width": 128,
+                    "height": 128,
+                    "anchorY": 128,
+                    "mask": True,
+                },
+                axis=1,
+            )
 
-                tooltip_text = f"{address} — {total_ports} {t('map_ports')} ({badge})"
+            layer = pdk.Layer(
+                "IconLayer",
+                data=df_map,
+                get_icon="icon_data",
+                get_position=["longitude", "latitude"],
+                get_size=36,
+                size_scale=1,
+                get_color=rgb,
+                pickable=True,
+            )
+            tooltip = {
+                "html": (
+                    "<div style='font-family:Arial,sans-serif; min-width:200px; max-width:260px; line-height:1.35;'>"
+                    "<div style='font-size:10px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; margin-bottom:4px;'>"
+                    "{tipo_label} · {badge_label}</div>"
+                    "<div style='font-size:12px; font-weight:700; margin-bottom:5px;'>{addr}</div>"
+                    "<div style='border-top:1px solid #e2e8f0; padding-top:5px; font-size:11px;'>"
+                    "<b>Puertos afectados:</b> {total_ports}"
+                    "</div>"
+                    "</div>"
+                ),
+                "style": {
+                    "backgroundColor": "#FFFFFF",
+                    "color": "#0F172A",
+                    "border": "1.5px solid #CBD5E1",
+                    "borderRadius": "8px",
+                    "padding": "8px 10px",
+                    "boxShadow": "0 6px 18px rgba(15,23,42,0.18)",
+                },
+            }
+            deck = pdk.Deck(
+                layers=[layer],
+                initial_view_state=pdk.ViewState(latitude=41.3851, longitude=2.1734, zoom=12.5),
+                map_style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+                tooltip=tooltip,
+            )
+            st.pydeck_chart(deck, width="stretch", height=500)
 
-                folium.CircleMarker(
-                    location=[lat, lon],
-                    radius=8,
-                    color=marker_hex,
-                    weight=2,
-                    fill=True,
-                    fill_color=marker_hex,
-                    fill_opacity=0.85,
-                    tooltip=tooltip_text,
-                ).add_to(map_object)
-
-    st_folium(
-        map_object,
-        width=None,
-        use_container_width=True,
-        height=500,
-        key=f"b2g_map_{selected_view_mode}_{t('header_title')}",
-    )
-
-    # 7. Visualizations
+    # 7. Visualizations (framed consistently across every layer)
     if selected_view_mode != t("layer_orphan"):
         st.markdown(t("infra_details_title"))
 
-        port_col = (
-            next((col for col in ['station_port_sk', 'port_id', 'port_sk'] if col in current_df.columns), None)
-            if not current_df.empty
-            else None
-        )
+        port_col = next((col for col in ['station_port_sk', 'port_id', 'port_sk'] if col in current_df.columns), current_df.columns[0] if not current_df.empty else None)
 
         if port_col and not current_df.empty:
             df_ports_unique = current_df.drop_duplicates(subset=[port_col]).copy()
 
-            cols_to_merge = [
-                c
-                for c in ['use_case', 'onstreet_location']
-                if c in df_gold.columns and c not in df_ports_unique.columns
-            ]
+            cols_to_merge = [c for c in ['use_case', 'onstreet_location'] if c in df_gold.columns and c not in df_ports_unique.columns]
             if cols_to_merge and 'location_id' in df_ports_unique.columns and 'location_id' in df_gold.columns:
                 df_ports_unique = df_ports_unique.merge(
                     df_gold[['location_id'] + cols_to_merge].drop_duplicates(subset=['location_id']),
                     on='location_id',
-                    how='left',
+                    how='left'
                 )
 
             def parse_use_case_attributes(row):
@@ -427,100 +478,90 @@ if is_data_loaded:
 
                 return pd.Series([vehicle_type, location_type], index=['Tipo_Vehiculo', 'Tipo_Ubicacion'])
 
-            df_ports_unique[['Tipo_Vehiculo', 'Tipo_Ubicacion']] = df_ports_unique.apply(
-                parse_use_case_attributes, axis=1
-            )
+            df_ports_unique[['Tipo_Vehiculo', 'Tipo_Ubicacion']] = df_ports_unique.apply(parse_use_case_attributes, axis=1)
         else:
             df_ports_unique = pd.DataFrame()
 
         row1_col1, row1_col2 = st.columns(2)
 
         with row1_col1:
-            if not df_ports_unique.empty:
-                uc_summary = (
-                    df_ports_unique.groupby(['Tipo_Vehiculo', 'Tipo_Ubicacion'])
-                    .size()
-                    .reset_index(name='Puertos_Unicos')
-                )
+            with st.container(border=True):
+                if not df_ports_unique.empty:
+                    uc_summary = df_ports_unique.groupby(['Tipo_Vehiculo', 'Tipo_Ubicacion']).size().reset_index(name='Puertos_Unicos')
 
-                color_map = {
-                    t("val_parking"): '#1E40AF',
-                    t("val_street"): '#10B981',
-                    'Parking': '#1E40AF',
-                    'Calle': '#10B981',
-                    'On-Street': '#10B981',
-                }
+                    color_map = {
+                        t("val_parking"): '#005A9C',
+                        t("val_street"): '#10B981',
+                        'Parking': '#005A9C',
+                        'Calle': '#10B981',
+                        'On-Street': '#10B981'
+                    }
 
-                fig_uc = px.bar(
-                    uc_summary,
-                    x='Tipo_Vehiculo',
-                    y='Puertos_Unicos',
-                    color='Tipo_Ubicacion',
-                    barmode='group',
-                    title=t("chart_uc_title"),
-                    color_discrete_map=color_map,
-                    labels={
-                        'Puertos_Unicos': t("chart_uc_y"),
-                        'Tipo_Vehiculo': '',
-                        'Tipo_Ubicacion': t("chart_legend_loc_type"),
-                    },
-                    text_auto=True,
-                )
-                fig_uc.update_traces(textposition='outside')
-                fig_uc.update_xaxes(
-                    showline=True,
-                    linewidth=1,
-                    linecolor='black',
-                    tickfont=dict(color='black'),
-                    title_font=dict(color='black'),
-                )
-                fig_uc.update_yaxes(
-                    showticklabels=False,
-                    showgrid=False,
-                    showline=True,
-                    linewidth=1,
-                    linecolor='black',
-                    title=t("chart_uc_y"),
-                    title_font=dict(color='black'),
-                )
-                fig_uc.update_layout(
-                    margin=dict(l=10, r=10, t=50, b=20),
-                    height=350,
-                    font=dict(color='black'),
-                    legend_title_font=dict(color='black'),
-                    legend_font=dict(color='black'),
-                )
-                st.plotly_chart(fig_uc, use_container_width=True)
-            else:
-                st.info(t("info_no_uc"))
+                    fig_uc = px.bar(
+                        uc_summary,
+                        x='Tipo_Vehiculo',
+                        y='Puertos_Unicos',
+                        color='Tipo_Ubicacion',
+                        barmode='group',
+                        title=t("chart_uc_title"),
+                        color_discrete_map=color_map,
+                        labels={
+                            'Puertos_Unicos': t("chart_uc_y"),
+                            'Tipo_Vehiculo': '',
+                            'Tipo_Ubicacion': t("chart_legend_loc_type")
+                        },
+                        text_auto=True
+                    )
+                    fig_uc.update_traces(textposition='outside')
+                    fig_uc.update_xaxes(showline=True, linewidth=1, linecolor='black', tickfont=dict(color='black'), title_font=dict(color='black'))
+                    fig_uc.update_yaxes(
+                        showticklabels=False,
+                        showgrid=False,
+                        showline=True,
+                        linewidth=1,
+                        linecolor='black',
+                        title=t("chart_uc_y"),
+                        title_font=dict(color='black')
+                    )
+                    fig_uc.update_layout(
+                        margin=dict(l=10, r=10, t=50, b=20),
+                        height=350,
+                        font=dict(color='black'),
+                        legend_title_font=dict(color='black'),
+                        legend_font=dict(color='black')
+                    )
+                    st.plotly_chart(fig_uc, use_container_width=True, key=f"chart_uc_{selected_view_mode}")
+                else:
+                    st.info(t("info_no_uc"))
 
         with row1_col2:
-            conn_col = next((c for c in ['port_connector_type', 'connector_type'] if c in df_ports_unique.columns), None)
-            if not df_ports_unique.empty and conn_col:
-                conn_series = df_ports_unique[conn_col].fillna('Unknown')
-                connector_counts = conn_series.value_counts().reset_index()
-                connector_counts.columns = ['Tipo_Conector', 'Cantidad']
+            with st.container(border=True):
+                conn_col = next((c for c in ['port_connector_type', 'connector_type'] if c in df_ports_unique.columns), None)
+                if not df_ports_unique.empty and conn_col:
+                    conn_series = df_ports_unique[conn_col].fillna('Unknown')
+                    connector_counts = conn_series.value_counts().reset_index()
+                    connector_counts.columns = ['Tipo_Conector', 'Cantidad']
 
-                fig_pie = px.pie(
-                    connector_counts,
-                    names='Tipo_Conector',
-                    values='Cantidad',
-                    title=t("chart_pie_title"),
-                    hole=0.4,
-                    color='Tipo_Conector',
-                    color_discrete_map=CONNECTOR_COLOR_MAP,
-                )
-                fig_pie.update_traces(hovertemplate=t("chart_pie_hover"))
-                fig_pie.update_layout(
-                    margin=dict(l=10, r=10, t=50, b=20),
-                    height=350,
-                    font=dict(color='black'),
-                    legend_title_font=dict(color='black'),
-                    legend_font=dict(color='black'),
-                )
-                st.plotly_chart(fig_pie, use_container_width=True)
-            else:
-                st.info(t("info_no_conn"))
+                    fig_pie = px.pie(
+                        connector_counts,
+                        names='Tipo_Conector',
+                        values='Cantidad',
+                        title=t("chart_pie_title"),
+                        hole=0.4,
+                        color='Tipo_Conector',
+                        color_discrete_map=CONNECTOR_COLOR_MAP
+                    )
+                    fig_pie.update_traces(hovertemplate=t("chart_pie_hover"))
+                    fig_pie.update_layout(
+                        margin=dict(l=10, r=10, t=50, b=20),
+                        height=350,
+                        font=dict(color='black'),
+                        legend_title_font=dict(color='black'),
+                        legend_font=dict(color='black')
+                    )
+                    st.plotly_chart(fig_pie, use_container_width=True, key=f"chart_pie_{selected_view_mode}")
+                else:
+                    st.info(t("info_no_conn"))
 
     # Power breakdown by connector type (Healthy Active Network exclusive)
     if selected_view_mode == t("layer_active"):
@@ -565,34 +606,32 @@ if is_data_loaded:
                 orientation='h',
                 category_orders={
                     connector_col: connector_order,
-                    'power_clean': power_category_order,
+                    'power_clean': power_category_order
                 },
                 labels={
                     connector_col: t("chart_power_conn"),
                     'count': '',
-                    'power_clean': t("chart_power_label"),
+                    'power_clean': t("chart_power_label")
                 },
                 color_discrete_map={
-                    '3.6 kW': '#1f77b4',
+                    '3.6 kW': '#005A9C',
                     '7.2 kW': '#62a5d4',
                     '22.0 kW': '#b0c7fc',
                     '50.0 kW': '#d62728',
-                    '43-44 kW': '#f3acb8',
-                },
+                    '43-44 kW': '#f3acb8'
+                }
             )
 
-            fig_power_conn_clean.add_trace(
-                go.Scatter(
-                    x=conn_totals['total'],
-                    y=conn_totals[connector_col],
-                    mode="text",
-                    text=[f" {val}" for val in conn_totals['total']],
-                    textposition="middle right",
-                    textfont=dict(color="black", size=12, family="Arial"),
-                    showlegend=False,
-                    hoverinfo="skip",
-                )
-            )
+            fig_power_conn_clean.add_trace(go.Scatter(
+                x=conn_totals['total'],
+                y=conn_totals[connector_col],
+                mode="text",
+                text=[f" {val}" for val in conn_totals['total']],
+                textposition="middle right",
+                textfont=dict(color="black", size=12, family="Arial"),
+                showlegend=False,
+                hoverinfo="skip"
+            ))
 
             max_conn_ports = conn_totals['total'].max()
 
@@ -609,24 +648,23 @@ if is_data_loaded:
                     borderwidth=1,
                     x=1.02,
                     y=0.5,
-                    yanchor="middle",
-                ),
+                    yanchor="middle"
+                )
             )
             fig_power_conn_clean.update_xaxes(
                 title="",
                 showticklabels=True,
                 range=[0, max_conn_ports * 1.15],
-                linecolor="black",
-                showline=True,
+                linecolor="black", showline=True
             )
             fig_power_conn_clean.update_yaxes(
                 title=dict(text=t("chart_power_conn"), font=dict(size=14, color="black")),
                 tickfont=dict(size=12, color="black"),
-                linecolor="black",
-                showline=True,
+                linecolor="black", showline=True
             )
 
-            st.plotly_chart(fig_power_conn_clean, use_container_width=True)
+            with st.container(border=True):
+                st.plotly_chart(fig_power_conn_clean, use_container_width=True, key="chart_power_active")
 
     # 8. Top Affected Locations
     if selected_view_mode != t("layer_active"):
@@ -639,16 +677,11 @@ if is_data_loaded:
             top_locs = top_locs.iloc[::-1]
 
             fig_top_loc = px.bar(
-                top_locs,
-                x='Total_Registros',
-                y='ID_Ubicacion',
-                orientation='h',
+                top_locs, x='Total_Registros', y='ID_Ubicacion', orientation='h',
                 title=t("top_loc_chart_title", layer_name=layer_name),
-                color_discrete_sequence=[
-                    '#e74c3c' if layer_color == 'red' else ('#f39c12' if layer_color == 'orange' else '#9b59b6')
-                ],
+                color_discrete_sequence=['#e74c3c' if layer_color == 'red' else ('#f39c12' if layer_color == 'orange' else '#9b59b6')],
                 labels={'ID_Ubicacion': ''},
-                text_auto=True,
+                text_auto=True
             )
             fig_top_loc.update_traces(textposition='outside')
             fig_top_loc.update_xaxes(
@@ -657,20 +690,21 @@ if is_data_loaded:
                 showline=True,
                 showticklabels=False,
                 linewidth=1,
-                linecolor='black',
+                linecolor='black'
             )
             fig_top_loc.update_yaxes(
                 showline=True,
                 linewidth=1,
                 linecolor='black',
-                tickfont=dict(color='black'),
+                tickfont=dict(color='black')
             )
             fig_top_loc.update_layout(
                 margin=dict(l=10, r=10, t=50, b=30),
                 height=350,
-                font=dict(color='black'),
+                font=dict(color='black')
             )
-            st.plotly_chart(fig_top_loc, use_container_width=True)
+            with st.container(border=True):
+                st.plotly_chart(fig_top_loc, use_container_width=True, key=f"chart_top_loc_{selected_view_mode}")
 
     # 9. Orphan Events Audit
     if selected_view_mode == t("layer_orphan") and not current_df.empty:
@@ -684,14 +718,8 @@ if is_data_loaded:
             audit_summary = (
                 df_audit.groupby(case_col)
                 .agg(
-                    event_count=(
-                        'station_port_sk' if 'station_port_sk' in df_audit.columns else df_audit.columns[0],
-                        'count',
-                    ),
-                    unique_ports=(
-                        'station_port_sk' if 'station_port_sk' in df_audit.columns else df_audit.columns[0],
-                        'nunique',
-                    ),
+                    event_count=('station_port_sk' if 'station_port_sk' in df_audit.columns else df_audit.columns[0], 'count'),
+                    unique_ports=('station_port_sk' if 'station_port_sk' in df_audit.columns else df_audit.columns[0], 'nunique')
                 )
                 .reset_index()
                 .rename(columns={case_col: t('col_audit_case')})
@@ -701,35 +729,39 @@ if is_data_loaded:
             total_events = len(df_audit)
             audit_summary[t('col_pct')] = (audit_summary['event_count'] / total_events) * 100
             audit_summary[t('col_map_status')] = audit_summary[t('col_audit_case')].apply(
-                lambda x: t('status_map_no') if str(x).startswith('Case C') else t('status_map_yes')
+                lambda x: t('status_map_no') if str(x).startswith(('Case C', 'Caso C')) else t('status_map_yes')
             )
 
-            audit_summary = audit_summary[
-                [
-                    t('col_audit_case'),
-                    'event_count',
-                    t('col_pct'),
-                    t('col_map_status'),
-                    'unique_ports',
-                ]
-            ].rename(
-                columns={
-                    'event_count': t('col_total_events'),
-                    'unique_ports': t('col_affected_ports'),
+            audit_summary = audit_summary[[
+                t('col_audit_case'),
+                'event_count',
+                t('col_pct'),
+                t('col_map_status'),
+                'unique_ports'
+            ]].rename(columns={
+                'event_count': t('col_total_events'),
+                'unique_ports': t('col_affected_ports')
+            })
+
+            # Traducir el texto que viene dentro del parquet cuando el idioma activo es ES
+            current_lang = str(st.session_state.get("lang", "es")).lower()
+            if current_lang.startswith("es"):
+                audit_case_es = {
+                    "Case A: Location & Station OK | Port Not Registered in Catalog": "Caso A: Ubicación y estación OK | Puerto no registrado en catálogo",
+                    "Case B: Location OK | Station & Port Not Registered in Catalog": "Caso B: Ubicación OK | Estación y puerto no registrados en catálogo",
+                    "Case C: Location Not Found in Catalog (Unmapped Coordinates)": "Caso C: Ubicación no encontrada en catálogo (Coordenadas sin mapear)",
                 }
-            )
+                audit_summary[t('col_audit_case')] = audit_summary[t('col_audit_case')].replace(audit_case_es)
 
             st.markdown(t("audit_table_title"))
             st.dataframe(
-                audit_summary.style.format(
-                    {
-                        t('col_total_events'): '{:,}',
-                        t('col_pct'): '{:.2f}%',
-                        t('col_affected_ports'): '{:,}',
-                    }
-                ),
+                audit_summary.style.format({
+                    t('col_total_events'): '{:,}',
+                    t('col_pct'): '{:.2f}%',
+                    t('col_affected_ports'): '{:,}'
+                }),
                 use_container_width=True,
-                hide_index=True,
+                hide_index=True
             )
 
             st.markdown(t("audit_breakdown_header"), unsafe_allow_html=True)
@@ -751,7 +783,7 @@ if is_data_loaded:
             case_descriptions = {
                 "Case A": t("desc_case_a"),
                 "Case B": t("desc_case_b"),
-                "Case C": t("desc_case_c"),
+                "Case C": t("desc_case_c")
             }
 
             for tab, case_name in zip(tabs, unique_cases):
@@ -764,39 +796,28 @@ if is_data_loaded:
 
                     m_col1, m_col2, m_col3 = st.columns(3)
                     m_col1.metric(t("metric_affected_events"), f"{len(df_case):,}")
-                    m_col2.metric(
-                        t("metric_stations_involved"),
-                        f"{df_case['station_id'].nunique() if 'station_id' in df_case.columns else 'N/A'}",
-                    )
-                    m_col3.metric(
-                        t("metric_locations_involved"),
-                        f"{df_case['location_id'].nunique() if 'location_id' in df_case.columns else 'N/A'}",
-                    )
+                    m_col2.metric(t("metric_stations_involved"), f"{df_case['station_id'].nunique() if 'station_id' in df_case.columns else 'N/A'}")
+                    m_col3.metric(t("metric_locations_involved"), f"{df_case['location_id'].nunique() if 'location_id' in df_case.columns else 'N/A'}")
 
-                    case_grouped = (
-                        df_case.groupby(['location_id', 'station_id'])
-                        .agg(
-                            quarantine_emitted_ports=(
-                                'port_id',
-                                lambda x: sorted(list(set(str(p) for p in x.dropna()))),
-                            ),
-                            quarantine_events=('location_id', 'count'),
-                        )
-                        .reset_index()
-                    )
+                    case_grouped = df_case.groupby(['location_id', 'station_id']).agg(
+                        quarantine_emitted_ports=('port_id', lambda x: sorted(list(set(str(p) for p in x.dropna())))),
+                        quarantine_events=('location_id', 'count')
+                    ).reset_index()
 
                     case_grouped['quarantine_emitted_ports'] = case_grouped['quarantine_emitted_ports'].astype(str)
 
-                    case_grouped = case_grouped.rename(
-                        columns={
-                            'location_id': t('tbl_loc_id'),
-                            'station_id': t('tbl_station_id'),
-                            'quarantine_emitted_ports': t('tbl_emitted_ports'),
-                            'quarantine_events': t('tbl_total_events'),
-                        }
-                    ).sort_values(by=t('tbl_total_events'), ascending=False)
+                    case_grouped = case_grouped.rename(columns={
+                        'location_id': t('tbl_loc_id'),
+                        'station_id': t('tbl_station_id'),
+                        'quarantine_emitted_ports': t('tbl_emitted_ports'),
+                        'quarantine_events': t('tbl_total_events')
+                    }).sort_values(by=t('tbl_total_events'), ascending=False)
 
-                    st.dataframe(case_grouped, use_container_width=True, hide_index=True)
+                    st.dataframe(
+                        case_grouped,
+                        use_container_width=True,
+                        hide_index=True
+                    )
 
     # 10. Audit for Desynchronized Governance
     if selected_view_mode == t("layer_desync") and not current_df.empty:
@@ -804,16 +825,9 @@ if is_data_loaded:
         st.markdown(t("desync_audit_title"))
 
         drilldown_cols = [
-            'location_id',
-            'station_id',
-            'port_id',
-            'station_port_sk',
-            'port_connector_type',
-            'port_power_kw',
-            'port_notes',
-            'active_stations_in_loc',
-            'active_ports_in_loc',
-            'active_connectors_in_loc',
+            'location_id', 'station_id', 'port_id', 'station_port_sk',
+            'port_connector_type', 'port_power_kw', 'port_notes',
+            'active_stations_in_loc', 'active_ports_in_loc', 'active_connectors_in_loc'
         ]
 
         existing_drilldown_cols = [c for c in drilldown_cols if c in current_df.columns]
@@ -823,10 +837,5 @@ if is_data_loaded:
         st.dataframe(
             current_df[existing_drilldown_cols],
             use_container_width=True,
-            hide_index=True,
+            hide_index=True
         )
-
-    # Optional catalog-level orphan audit notice
-    if not df_orphaned_cat.empty:
-        with st.expander(f"Catalog Orphaned Entities ({len(df_orphaned_cat)})"):
-            st.dataframe(df_orphaned_cat, use_container_width=True, hide_index=True)
