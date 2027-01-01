@@ -596,7 +596,7 @@ if is_data_loaded:
             df_active_ports['power_clean'] = df_active_ports[power_col].apply(standardize_power)
 
             conn_totals = df_active_ports.groupby(connector_col).size().reset_index(name='total')
-            connector_order = conn_totals.sort_values(by='total', ascending=False)[connector_col].tolist()
+            connector_order = conn_totals.sort_values(by='total', ascending=True)[connector_col].tolist()
 
             power_order_all = ['3.6 kW', '7.2 kW', '22.0 kW', '50.0 kW', '43-44 kW']
             power_colors = {
@@ -685,7 +685,7 @@ if is_data_loaded:
                 tickfont=dict(size=12, color="black"),
                 linecolor="black", showline=True,
                 categoryorder="array",
-                categoryarray=list(reversed(connector_order))
+                categoryarray=connector_order
             )
 
             with st.container(border=True):
