@@ -596,7 +596,7 @@ if is_data_loaded:
             df_active_ports['power_clean'] = df_active_ports[power_col].apply(standardize_power)
 
             conn_totals = df_active_ports.groupby(connector_col).size().reset_index(name='total')
-            connector_order = conn_totals.sort_values(by='total', ascending=True)[connector_col].tolist()
+            connector_order = conn_totals.sort_values(by='total', ascending=False)[connector_col].tolist()
 
             power_order_all = ['3.6 kW', '7.2 kW', '22.0 kW', '50.0 kW', '43-44 kW']
             power_colors = {
@@ -663,6 +663,7 @@ if is_data_loaded:
                 height=380,
                 margin=dict(t=20, l=40, r=160, b=40),
                 legend=dict(
+                    traceorder="normal",
                     title=dict(text=t("chart_power_legend"), font=dict(size=12, color="black")),
                     font=dict(color="black", size=12),
                     bgcolor="white",
@@ -682,12 +683,13 @@ if is_data_loaded:
             fig_power_conn_clean.update_yaxes(
                 title=dict(text=t("chart_power_conn"), font=dict(size=14, color="black")),
                 tickfont=dict(size=12, color="black"),
-                linecolor="black", showline=True
+                linecolor="black", showline=True,
+                categoryorder="array",
+                categoryarray=list(reversed(connector_order))
             )
 
             with st.container(border=True):
                 st.plotly_chart(fig_power_conn_clean, width="stretch", key="chart_power_active")
-
 
     # 8. Top Affected Locations
     if selected_view_mode != t("layer_active"):
