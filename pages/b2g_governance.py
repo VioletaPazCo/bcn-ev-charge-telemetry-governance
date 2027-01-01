@@ -1,3 +1,4 @@
+from pathlib import Path
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -19,6 +20,10 @@ CONNECTOR_COLOR_MAP = {
     'CHAdeMO (DC)': '#d62728',
     'Unknown': '#7f7f7f'
 }
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+GOLD_DIR = DATA_DIR / "gold"
 
 # 1. Custom CSS (single set_page_config lives in app.py)
 st.markdown("""
@@ -86,25 +91,26 @@ st.markdown(t("header_subtitle"))
 # 2. Data loading
 @st.cache_data
 def load_b2g_data():
-    df_gold_metadata = pd.read_parquet("stations_metadata.parquet")
-    df_active_ports = pd.read_parquet("b2c_active_master_ports.parquet")
-    df_orphan_events = pd.read_parquet("b2g_quarantine_orphans.parquet")
-    df_epoch_faults = pd.read_parquet("b2g_quarantine_epoch.parquet")
-    df_desynced_assets = pd.read_parquet("b2g_desynced_ghost_ports.parquet")
+    df_gold_metadata = pd.read_parquet(GOLD_DIR / "stations_metadata.parquet")
+    df_active_ports = pd.read_parquet(GOLD_DIR / "b2c_active_master_ports.parquet")
+    df_orphan_events = pd.read_parquet(GOLD_DIR / "b2g_quarantine_orphans.parquet")
+    df_epoch_faults = pd.read_parquet(GOLD_DIR / "b2g_quarantine_epoch.parquet")
+    df_desynced_assets = pd.read_parquet(GOLD_DIR / "b2g_desynced_ghost_ports.parquet")
 
     try:
-        df_orphaned_catalog = pd.read_parquet("b2g_orphaned_catalog_entities.parquet")
+        df_orphaned_catalog = pd.read_parquet(GOLD_DIR / "b2g_orphaned_catalog_entities.parquet")
     except Exception:
         df_orphaned_catalog = pd.DataFrame()
 
     return df_gold_metadata, df_active_ports, df_orphan_events, df_epoch_faults, df_desynced_assets, df_orphaned_catalog
 
 try:
-    df_gold, df_active, df_orphans, df_epoch, df_desynced, df_orphaned_cat = load_b2g_data()
+    df_gold, df_active_cached, df_orphans, df_epoch, df_desynced, df_orphaned_cat = load_b2g_data()
+    df_active = df_active_cached.copy()
     is_data_loaded = True
 except Exception as loading_error:
     st.error(f"Error loading production artifacts: {loading_error}")
-    st.info("Verify that necessary .parquet files exist in the root directory.")
+    st.info(f"Verify that necessary .parquet files exist in '{GOLD_DIR}'.")
     is_data_loaded = False
 
 # Helper functions
@@ -524,7 +530,7 @@ if is_data_loaded:
                         legend_title_font=dict(color='black'),
                         legend_font=dict(color='black')
                     )
-                    st.plotly_chart(fig_uc, width="stretch", key=f"chart_uc_{selected_view_mode}")
+                    st.plotly_chart(fig_uc, use_container_width=True, key=f"chart_uc_{selected_view_mode}")
                 else:
                     st.info(t("info_no_uc"))
 
@@ -553,7 +559,7 @@ if is_data_loaded:
                         legend_title_font=dict(color='black'),
                         legend_font=dict(color='black')
                     )
-                    st.plotly_chart(fig_pie, width="stretch", key=f"chart_pie_{selected_view_mode}")
+                    st.plotly_chart(fig_pie, use_container_width=True, key=f"chart_pie_{selected_view_mode}")
                 else:
                     st.info(t("info_no_conn"))
 
@@ -591,57 +597,36 @@ if is_data_loaded:
 
             conn_totals = df_active_ports.groupby(connector_col).size().reset_index(name='total')
             connector_order = conn_totals.sort_values(by='total', ascending=True)[connector_col].tolist()
+            power_category_order = ['3.6 kW', '7.2 kW', '22.0 kW', '50.0 kW', '43-44 kW']
 
-            power_order_all = ['3.6 kW', '7.2 kW', '22.0 kW', '50.0 kW', '43-44 kW']
-            power_colors = {
-                '3.6 kW': '#005A9C',
-                '7.2 kW': '#62a5d4',
-                '22.0 kW': '#b0c7fc',
-                '50.0 kW': '#d62728',
-                '43-44 kW': '#f3acb8',
-            }
-
-            extra_powers = [
-                p for p in df_active_ports['power_clean'].dropna().unique()
-                if p not in power_order_all
-            ]
-            power_category_order = power_order_all + sorted(extra_powers)
-
-            power_counts = (
-                df_active_ports
-                .groupby([connector_col, 'power_clean'])
-                .size()
-                .unstack(fill_value=0)
-                .reindex(index=connector_order, fill_value=0)
+            fig_power_conn_clean = px.histogram(
+                df_active_ports,
+                y=connector_col,
+                color='power_clean',
+                orientation='h',
+                category_orders={
+                    connector_col: connector_order,
+                    'power_clean': power_category_order
+                },
+                labels={
+                    connector_col: t("chart_power_conn"),
+                    'count': '',
+                    'power_clean': t("chart_power_label")
+                },
+                color_discrete_map={
+                    '3.6 kW': '#005A9C',
+                    '7.2 kW': '#62a5d4',
+                    '22.0 kW': '#b0c7fc',
+                    '50.0 kW': '#d62728',
+                    '43-44 kW': '#f3acb8'
+                }
             )
 
-            fig_power_conn_clean = go.Figure()
-
-            for p_label in power_category_order:
-                if p_label not in power_counts.columns:
-                    continue
-                vals = power_counts[p_label]
-                if (vals == 0).all():
-                    continue
-                fig_power_conn_clean.add_trace(go.Bar(
-                    y=power_counts.index,
-                    x=vals.values,
-                    name=p_label,
-                    orientation='h',
-                    marker=dict(color=power_colors.get(p_label, '#7f7f7f')),
-                    hovertemplate=(
-                        f"<b>%{{y}}</b><br>{t('chart_power_label')}: {p_label}"
-                        "<br>Puertos: %{x}<extra></extra>"
-                    )
-                ))
-
-            totals_ordered = conn_totals.set_index(connector_col).reindex(connector_order)['total']
-
             fig_power_conn_clean.add_trace(go.Scatter(
-                x=totals_ordered.values,
-                y=connector_order,
+                x=conn_totals['total'],
+                y=conn_totals[connector_col],
                 mode="text",
-                text=[f" {val}" for val in totals_ordered.values],
+                text=[f" {val}" for val in conn_totals['total']],
                 textposition="middle right",
                 textfont=dict(color="black", size=12, family="Arial"),
                 showlegend=False,
@@ -651,7 +636,6 @@ if is_data_loaded:
             max_conn_ports = conn_totals['total'].max()
 
             fig_power_conn_clean.update_layout(
-                barmode="stack",
                 font=dict(color="black", family="Arial"),
                 template="plotly_white",
                 height=380,
@@ -680,7 +664,7 @@ if is_data_loaded:
             )
 
             with st.container(border=True):
-                st.plotly_chart(fig_power_conn_clean, width="stretch", key="chart_power_active")
+                st.plotly_chart(fig_power_conn_clean, use_container_width=True, key="chart_power_active")
 
     # 8. Top Affected Locations
     if selected_view_mode != t("layer_active"):
@@ -720,7 +704,7 @@ if is_data_loaded:
                 font=dict(color='black')
             )
             with st.container(border=True):
-                st.plotly_chart(fig_top_loc, width="stretch", key=f"chart_top_loc_{selected_view_mode}")
+                st.plotly_chart(fig_top_loc, use_container_width=True, key=f"chart_top_loc_{selected_view_mode}")
 
     # 9. Orphan Events Audit
     if selected_view_mode == t("layer_orphan") and not current_df.empty:
@@ -759,6 +743,7 @@ if is_data_loaded:
                 'unique_ports': t('col_affected_ports')
             })
 
+            # Traducir el texto que viene dentro del parquet cuando el idioma activo es ES
             current_lang = str(st.session_state.get("lang", "es")).lower()
             if current_lang.startswith("es"):
                 audit_case_es = {
@@ -775,7 +760,7 @@ if is_data_loaded:
                     t('col_pct'): '{:.2f}%',
                     t('col_affected_ports'): '{:,}'
                 }),
-                width="stretch",
+                use_container_width=True,
                 hide_index=True
             )
 
@@ -830,7 +815,7 @@ if is_data_loaded:
 
                     st.dataframe(
                         case_grouped,
-                        width="stretch",
+                        use_container_width=True,
                         hide_index=True
                     )
 
@@ -851,6 +836,6 @@ if is_data_loaded:
 
         st.dataframe(
             current_df[existing_drilldown_cols],
-            width="stretch",
+            use_container_width=True,
             hide_index=True
         )
