@@ -597,36 +597,57 @@ if is_data_loaded:
 
             conn_totals = df_active_ports.groupby(connector_col).size().reset_index(name='total')
             connector_order = conn_totals.sort_values(by='total', ascending=True)[connector_col].tolist()
-            power_category_order = ['3.6 kW', '7.2 kW', '22.0 kW', '50.0 kW', '43-44 kW']
 
-            fig_power_conn_clean = px.histogram(
-                df_active_ports,
-                y=connector_col,
-                color='power_clean',
-                orientation='h',
-                category_orders={
-                    connector_col: connector_order,
-                    'power_clean': power_category_order
-                },
-                labels={
-                    connector_col: t("chart_power_conn"),
-                    'count': '',
-                    'power_clean': t("chart_power_label")
-                },
-                color_discrete_map={
-                    '3.6 kW': '#005A9C',
-                    '7.2 kW': '#62a5d4',
-                    '22.0 kW': '#b0c7fc',
-                    '50.0 kW': '#d62728',
-                    '43-44 kW': '#f3acb8'
-                }
+            power_order_all = ['3.6 kW', '7.2 kW', '22.0 kW', '50.0 kW', '43-44 kW']
+            power_colors = {
+                '3.6 kW': '#005A9C',
+                '7.2 kW': '#62a5d4',
+                '22.0 kW': '#b0c7fc',
+                '50.0 kW': '#d62728',
+                '43-44 kW': '#f3acb8',
+            }
+
+            extra_powers = [
+                p for p in df_active_ports['power_clean'].dropna().unique()
+                if p not in power_order_all
+            ]
+            power_category_order = power_order_all + sorted(extra_powers)
+
+            power_counts = (
+                df_active_ports
+                .groupby([connector_col, 'power_clean'])
+                .size()
+                .unstack(fill_value=0)
+                .reindex(index=connector_order, fill_value=0)
             )
 
+            fig_power_conn_clean = go.Figure()
+
+            for p_label in power_category_order:
+                if p_label not in power_counts.columns:
+                    continue
+                vals = power_counts[p_label]
+                if (vals == 0).all():
+                    continue
+                fig_power_conn_clean.add_trace(go.Bar(
+                    y=power_counts.index,
+                    x=vals.values,
+                    name=p_label,
+                    orientation='h',
+                    marker=dict(color=power_colors.get(p_label, '#7f7f7f')),
+                    hovertemplate=(
+                        f"<b>%{{y}}</b><br>{t('chart_power_label')}: {p_label}"
+                        "<br>Puertos: %{x}<extra></extra>"
+                    )
+                ))
+
+            totals_ordered = conn_totals.set_index(connector_col).reindex(connector_order)['total']
+
             fig_power_conn_clean.add_trace(go.Scatter(
-                x=conn_totals['total'],
-                y=conn_totals[connector_col],
+                x=totals_ordered.values,
+                y=connector_order,
                 mode="text",
-                text=[f" {val}" for val in conn_totals['total']],
+                text=[f" {val}" for val in totals_ordered.values],
                 textposition="middle right",
                 textfont=dict(color="black", size=12, family="Arial"),
                 showlegend=False,
@@ -636,6 +657,7 @@ if is_data_loaded:
             max_conn_ports = conn_totals['total'].max()
 
             fig_power_conn_clean.update_layout(
+                barmode="stack",
                 font=dict(color="black", family="Arial"),
                 template="plotly_white",
                 height=380,
@@ -664,7 +686,8 @@ if is_data_loaded:
             )
 
             with st.container(border=True):
-                st.plotly_chart(fig_power_conn_clean, use_container_width=True, key="chart_power_active")
+                st.plotly_chart(fig_power_conn_clean, width="stretch", key="chart_power_active")
+
 
     # 8. Top Affected Locations
     if selected_view_mode != t("layer_active"):
